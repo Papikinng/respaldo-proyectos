@@ -1,0 +1,101 @@
+# Equipo de desinfección · ESP32 por WiFi + interfaz en VS Code
+
+```
+desinfeccion/
+├── firmware/esp32_desinfeccion/     ← se carga al ESP32 con Arduino IDE (los DOS archivos juntos)
+│   ├── esp32_desinfeccion.ino
+│   └── control_ciclo.h
+├── app/                             ← interfaz y base de datos (VS Code)
+│   ├── app.py          (ejecutar este)
+│   ├── database.py     (SQLite: equipo.db se crea sola junto a app.py)
+│   ├── link.py         (enlace WiFi con el ESP32)
+│   └── requirements.txt
+├── tests/ y firmware/test/          ← pruebas de desarrollo (opcionales, no se usan en el equipo)
+```
+
+**Reparto:** el ESP32 hace TODO el control (focos, puerta, tiempo, horas). La PC solo muestra, ordena
+y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo sigue y la puerta sigue mandando.
+
+## Pines (solo GPIO 25, 26, 33, 32, 35, 34)
+
+| Función | ESP32 | Conexión |
+|---|---|---|
+| LCD I2C SDA / SCL | GPIO 25 / GPIO 26 | VCC a 5V, GND a GND |
+| LM35 OUT | GPIO 34 | +Vs a 5V, GND a GND |
+| **Relé de los focos (IN)** | **GPIO 32** | VCC del módulo a 5V, GND a GND |
+| **Sensor de puerta** | **GPIO 33** | un cable a GPIO 33 y el otro a GND |
+| (libre) | GPIO 35 | |
+
+- **Sensor de puerta:** interruptor reed + imán, o final de carrera, que quede **cerrado (contacto) cuando la puerta está cerrada**. Si el cable se corta o se suelta, el equipo lo toma como "puerta abierta" y no enciende los focos (falla segura).
+- **Relé:** el código supone un módulo que se activa con nivel LOW (lo más común). Si tus focos se encienden al revés, cambia `RELE_ACTIVO_EN` a `HIGH` en el `.ino`. Si el sensor de puerta da el nivel contrario, cambia `PUERTA_CERRADA_EN`.
+- **Alimentación:** el relé, el WiFi y el LCD consumen picos. Usa una fuente de 5 V de al menos 2 A. Si el ESP32 se reinicia al activar el relé, es la fuente.
+
+> **SEGURIDAD:** los focos UV-C dañan ojos y piel. El ESP32 apaga los focos al abrir la puerta, pero la protección principal debe ser además un **interruptor de seguridad de puerta en serie con la alimentación de los focos** (corta la energía físicamente, sin depender del software). Usa un relé dimensionado para la corriente y el voltaje de los focos, y deja la parte de red eléctrica a una persona calificada.
+
+## Cómo funciona
+
+- **Pantalla principal = control:** ciclos de **10, 15 y 20 min**, más un campo para **cualquier duración de 1 a 120 min**.
+- **Puerta abierta** (con o sin ciclo): la pantalla muestra **"PUERTA ABIERTA · FOCOS APAGADOS"**. Si había un ciclo, los focos se apagan al instante y el ciclo queda en **pausa** (el tiempo restante no avanza).
+- **Al cerrar la puerta los focos NO se reencienden solos.** Se habilitan **Continuar ciclo** (reanuda con el tiempo que faltaba) y **Apagar ciclo** (cancela).
+- **Horas de uso = tiempo con los focos encendidos** (solo mientras corre un ciclo), no el tiempo con corriente. Se guardan en la memoria del ESP32 y en la base de datos.
+- **Mantenimiento** a las **1000 h de focos o a los 6 meses**, lo que ocurra primero (se cambia en Ajustes). Al vencer, la LCD alterna `!! MANTENIMIENTO` y la pantalla principal lo muestra.
+- **Opciones avanzadas** (botón abajo a la derecha) piden usuario y contraseña: Panel (temperatura y gráfico), Ciclos (historial), Mantenimiento y Ajustes.
+  - Acceso inicial: usuario **admin** · contraseña **1234**. Cámbialos en Ajustes > Acceso.
+  - 5 intentos fallidos bloquean el acceso 30 segundos.
+- **Base de datos (`equipo.db`):** cada ciclo (inicio, minutos programados, segundos con focos, aperturas de puerta, resultado), lecturas de temperatura, horas de focos, mantenimientos y el acceso.
+
+## Paso 1 · Cargar el firmware (Arduino IDE)
+
+1. Gestor de placas → instala **"esp32 by Espressif Systems"** (versión 2.x o 3.x).
+2. Gestor de librerías → instala **"LiquidCrystal I2C"** (Frank de Brabander). WiFi, Wire y Preferences ya vienen incluidos.
+3. Abre `esp32_desinfeccion.ino` (la carpeta debe tener el `.ino` **y** `control_ciclo.h`).
+4. **Cambia la clave WiFi** (`WIFI_PASS`, mínimo 8 caracteres). El nombre de la red es `DESINFECCION-ESP32`; si lo cambias, cámbialo también en `app/link.py` (`WIFI_SSID`).
+5. Herramientas → Placa **ESP32 Dev Module** → el puerto del ESP32 → **Subir** (si queda en `Connecting......`, mantén **BOOT**).
+6. Abre el Monitor Serie a **115200**: debes ver `READY,ESP32-DESINF,3`, la línea `WiFi DESINFECCION-ESP32  IP 192.168.4.1 ...` y luego líneas `S,0,0,...` y `D,23.0,...`. La LCD muestra el nombre de la red y la IP.
+7. **Prueba la puerta ANTES de conectar los focos:** abre y cierra la puerta y mira el segundo número de `S,...` (0 = cerrada, 1 = abierta). Si está al revés, cambia `PUERTA_CERRADA_EN`.
+8. Prueba el relé sin focos: en el Monitor Serie escribe `START:1` (enviar con Enter). Debe sonar el relé con la puerta cerrada; ábrela y debe soltar. `STOP` lo apaga.
+
+## Paso 2 · Conectar la PC a la red del equipo
+
+1. En la PC conéctate a la red WiFi **DESINFECCION-ESP32** con tu clave.
+2. Windows avisará "sin Internet": es normal, déjala conectada. Si Windows te cambia a otra red, desactiva "Conectar automáticamente" en las demás redes, o usa un cable de red para el Internet.
+
+## Paso 3 · Abrir la interfaz (VS Code)
+
+```
+cd app
+python -m venv .venv
+.venv\Scripts\activate          (Linux/Mac: source .venv/bin/activate)
+python -m pip install -r requirements.txt
+python app.py
+```
+
+La app se conecta sola al equipo (arriba a la derecha dice "Conectado a 192.168.4.1"). Si se pierde el enlace, reintenta cada 2 s.
+
+**Primera vez**, en **Opciones avanzadas > Ajustes**: fecha de puesta en servicio, horas de focos de esa fecha, intervalos de mantenimiento, y **cambia el usuario y la contraseña**.
+
+## Solución de problemas
+
+| Síntoma | Qué hacer |
+|---|---|
+| "SIN CONEXIÓN CON EL EQUIPO" | ¿La PC está en la red `DESINFECCION-ESP32`? Prueba abrir `ping 192.168.4.1`. Pulsa Desconectar y Conectar. |
+| No aparece la red WiFi | Revisa que el ESP32 esté encendido y que la LCD diga "Red WiFi". Clave de mínimo 8 caracteres. |
+| "Contador de horas distinto" | El ESP32 y la base de datos tienen horas diferentes (cambiaste de ESP32, por ejemplo). Elige cuál usar. |
+| Los focos funcionan al revés | Cambia `RELE_ACTIVO_EN` en el `.ino`. |
+| El ESP32 se reinicia al encender los focos | Fuente de alimentación insuficiente o ruido del relé. |
+| `No module named customtkinter` | Instala con `python -m pip install -r requirements.txt` en el mismo Python que ejecuta la app. |
+| Hay otra IP | Ajustes > "IP del ESP32" (por defecto 192.168.4.1). |
+
+## Pruebas de desarrollo (opcional)
+
+Con `g++` y Python se puede probar la lógica sin el equipo. Compila el `.ino` real contra librerías falsas:
+
+```
+cd firmware/test
+g++ -std=c++17 -I../esp32_desinfeccion test_control_ciclo.cpp -o t1 && ./t1        # lógica de seguridad
+g++ -std=c++17 -Imocks test_sketch.cpp -o t2 && ./t2                               # firmware completo
+g++ -std=c++17 -Imocks sim_esp32.cpp -o sim_esp32 -pthread
+cd ../../tests && python test_integracion.py ../firmware/test/sim_esp32            # app + firmware por TCP
+```
+
+Estas pruebas verifican la lógica, no el aspecto de la ventana ni el hardware real.
