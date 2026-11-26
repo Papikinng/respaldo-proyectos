@@ -24,15 +24,16 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 |---|---|---|
 | LCD I2C SDA / SCL | GPIO 25 / GPIO 26 | VCC a 5V, GND a GND |
 | LM35 OUT | GPIO 34 | +Vs a 5V, GND a GND |
-| **Relé de los focos (IN)** | **GPIO 32** | VCC del módulo a 5V, GND a GND |
-| **Sensor de puerta** | **GPIO 33** | un cable a GPIO 33 y el otro a GND |
+| **Focos (MOC3021 + triac)** | **GPIO 32** | bornera → resistencia → pata 1 del MOC3021; pata 2 del MOC → GND del ESP32 |
+| **Microswitch de puerta** | **GPIO 33** | una pata a **3.3V**, la otra a GPIO 33 + **10 kΩ de GPIO 33 a GND** |
 | (libre) | GPIO 35 | |
 
-- **Sensor de puerta:** interruptor reed + imán, o final de carrera, que quede **cerrado (contacto) cuando la puerta está cerrada**. Si el cable se corta o se suelta, el equipo lo toma como "puerta abierta" y no enciende los focos (falla segura).
-- **Relé:** el código supone un módulo que se activa con nivel LOW (lo más común). Si tus focos se encienden al revés, cambia `RELE_ACTIVO_EN` a `HIGH` en el `.ino`. Si el sensor de puerta da el nivel contrario, cambia `PUERTA_CERRADA_EN`.
-- **Alimentación:** el relé, el WiFi y el LCD consumen picos. Usa una fuente de 5 V de al menos 2 A. Si el ESP32 se reinicia al activar el relé, es la fuente.
+- **Focos:** GPIO 32 en **HIGH** enciende el LED del MOC3021, que dispara el BTA12-600B. Circuito de potencia en serie: A1 → focos (bornera 2) → 220 V (bornera 3) → microswitch de seguridad (bornera 4) → A2. En el `.ino`: `RELE_ACTIVO_EN HIGH`.
+- **Puerta:** microswitch presionado (puerta cerrada) = GPIO 33 en **HIGH**. La resistencia de 10 kΩ a GND es obligatoria: sin ella el pin queda "al aire" con la puerta abierta. Si un cable se corta, el pin queda en LOW = "puerta abierta" y los focos no encienden (falla segura). Usa **3.3 V, nunca 5 V**: los GPIO del ESP32 no aguantan 5 V. En el `.ino`: `PUERTA_CERRADA_EN HIGH`.
+- **Doble protección:** el microswitch 1 avisa al ESP32; el microswitch 2 corta físicamente los 220 V de los focos al abrir la puerta, aunque el ESP32 falle.
+- **Alimentación:** el WiFi y el LCD consumen picos. Usa una fuente de 5 V de al menos 1 A.
 
-> **SEGURIDAD:** los focos UV-C dañan ojos y piel. El ESP32 apaga los focos al abrir la puerta, pero la protección principal debe ser además un **interruptor de seguridad de puerta en serie con la alimentación de los focos** (corta la energía físicamente, sin depender del software). Usa un relé dimensionado para la corriente y el voltaje de los focos, y deja la parte de red eléctrica a una persona calificada.
+> **SEGURIDAD:** los focos UV-C dañan ojos y piel. El ESP32 apaga los focos al abrir la puerta, pero la protección principal debe ser además un **interruptor de seguridad de puerta en serie con la alimentación de los focos** (corta la energía físicamente, sin depender del software). El triac y el microswitch de 220 V deben estar dimensionados para la corriente y el voltaje de los focos; deja la parte de red eléctrica a una persona calificada.
 
 ## Desde el celular (o cualquier navegador)
 
@@ -77,7 +78,7 @@ Al normalizarse una alarma, el ciclo **no se reanuda solo**: pulsa Continuar o A
 5. Herramientas → Placa **ESP32 Dev Module** → el puerto del ESP32 → **Subir** (si queda en `Connecting......`, mantén **BOOT**).
 6. Abre el Monitor Serie a **115200**: debes ver `READY,ESP32-DESINF,3`, la línea `WiFi DESINFECCION-ESP32  IP 192.168.4.1 ... web http://192.168.4.1` y luego líneas `S,0,0,...` y `D,23.0,...`. La LCD muestra el nombre de la red y la IP.
 7. **Prueba la puerta ANTES de conectar los focos:** abre y cierra la puerta y mira el segundo número de `S,...` (0 = cerrada, 1 = abierta). Si está al revés, cambia `PUERTA_CERRADA_EN`.
-8. Prueba el relé sin focos: en el Monitor Serie escribe `START:1` (enviar con Enter). Debe sonar el relé con la puerta cerrada; ábrela y debe soltar. `STOP` lo apaga.
+8. Prueba la salida **sin 220 V conectados**: mide GPIO 32 con el multímetro (o pon un LED con resistencia en lugar del MOC). En el Monitor Serie escribe `START:1` (Enter): con la puerta cerrada GPIO 32 debe dar ~3.3 V; al abrir la puerta, 0 V. `STOP` lo apaga.
 
 ## Paso 2 · Conectar la PC a la red del equipo
 
@@ -110,7 +111,7 @@ La app se conecta sola al equipo (arriba a la derecha dice "Conectado a 192.168.
 | No aparece la red WiFi | Revisa que el ESP32 esté encendido y que la LCD diga "Red WiFi". Clave de mínimo 8 caracteres. |
 | "Contador de horas distinto" | El ESP32 y la base de datos tienen horas diferentes (cambiaste de ESP32, por ejemplo). Elige cuál usar. |
 | Los focos funcionan al revés | Cambia `RELE_ACTIVO_EN` en el `.ino`. |
-| El ESP32 se reinicia al encender los focos | Fuente de alimentación insuficiente o ruido del relé. |
+| El ESP32 se reinicia al encender los focos | Fuente de alimentación insuficiente o ruido de los 220 V; separa los cables de potencia de los de señal. |
 | `No module named customtkinter` | Instala con `python -m pip install -r requirements.txt` en el mismo Python que ejecuta la app. |
 | Hay otra IP | Ajustes > "IP del ESP32" (por defecto 192.168.4.1). |
 | El celular no abre 192.168.4.1 | ¿Está en la red `DESINFECCION-ESP32`? Acepta "mantener conexión sin Internet" o apaga los datos móviles. |

@@ -11,7 +11,7 @@ static std::shared_ptr<ClienteImpl> cl;
 static void una_vuelta(uint32_t ms = 5) { mock_millis += ms; loop(); }
 static void paso(uint32_t ms) { uint32_t fin = mock_millis + ms; while (mock_millis < fin) una_vuelta(); }
 static bool rele_on() { return mock_pin_out[RELE_PIN] == NIVEL_ON; }
-static void puerta(bool abierta) { mock_pin_in[PUERTA_PIN] = abierta ? HIGH : PUERTA_CERRADA_EN; }
+static void puerta(bool abierta) { mock_pin_in[PUERTA_PIN] = abierta ? (PUERTA_CERRADA_EN == HIGH ? LOW : HIGH) : PUERTA_CERRADA_EN; }
 static void esperar(uint32_t ms) { for (uint32_t i = 0; i < ms / 1000; i++) { cl->rx += "PING\n"; paso(1000); } }
 static void enviar(const char* s) { cl->rx += s; cl->rx += "\n"; paso(10); }
 static bool tiene(const std::string &h, const char* x) { return h.find(x) != std::string::npos; }

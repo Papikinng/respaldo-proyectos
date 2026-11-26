@@ -1,13 +1,17 @@
 /*
-  Equipo de desinfección · ESP32 con zona WiFi + LCD 16x2 I2C + LM35 + relé de focos + sensor de puerta
+  Equipo de desinfección · ESP32 con zona WiFi + LCD 16x2 I2C + LM35 + triac de focos + sensor de puerta
 
   Conexiones:
     LCD I2C        -> VCC = 5V/VIN, GND = GND, SDA = GPIO25, SCL = GPIO26
     LM35           -> +Vs = 5V/VIN, GND = GND, OUT = GPIO34
-    Módulo relé    -> IN = GPIO32 (VCC = 5V, GND = GND)      <- controla los focos
-    Sensor puerta  -> un cable a GPIO33 y el otro a GND      <- contacto CERRADO = puerta cerrada
-                      (reed + imán o final de carrera; si el cable se corta, el equipo
-                       lo interpreta como "puerta abierta" y apaga los focos)
+    Focos (triac)  -> GPIO32 -> resistencia -> pata 1 del MOC3021; pata 2 del MOC a GND
+                      MOC3021 -> BTA12-600B -> focos. GPIO32 en HIGH = focos encendidos.
+    Sensor puerta  -> microswitch 1: una pata a 3.3V, la otra a GPIO33
+                      + resistencia de 10 kΩ de GPIO33 a GND (pull-down)
+                      presionado (puerta cerrada) = GPIO33 en HIGH
+                      (si un cable se corta, el pin queda en LOW = "puerta abierta": falla segura)
+    Microswitch 2  -> en serie con los 220 V de los focos: corta la energía al abrir la puerta,
+                      sin depender del ESP32.
 
   Librería necesaria: "LiquidCrystal I2C" de Frank de Brabander
   (WiFi, Wire y Preferences vienen con el soporte de ESP32 de Espressif, versión 2.x o 3.x)
@@ -87,12 +91,12 @@
 #define SDA_PIN     25
 #define SCL_PIN     26
 #define LM35_PIN    34      // Solo entrada, ADC1
-#define RELE_PIN    32      // Salida al módulo relé de los focos
-#define PUERTA_PIN  33      // Entrada del sensor de puerta (usa pull-up interno)
+#define RELE_PIN    32      // Salida al MOC3021 (optotriac) que dispara el triac de los focos
+#define PUERTA_PIN  33      // Entrada del microswitch de puerta (3.3V al cerrar; pull-down)
 
-// ---------------- Lógica del relé y de la puerta ----------------
-#define RELE_ACTIVO_EN     LOW    // La mayoría de módulos relé se activan con LOW. Si el tuyo es al revés, pon HIGH
-#define PUERTA_CERRADA_EN  LOW    // Nivel que lee el pin cuando la puerta está cerrada
+// ---------------- Lógica de los focos y de la puerta ----------------
+#define RELE_ACTIVO_EN     HIGH   // MOC3021: HIGH enciende el LED del optotriac -> focos encendidos
+#define PUERTA_CERRADA_EN  HIGH   // microswitch presionado: une 3.3V con el pin -> HIGH = puerta cerrada
 #define NIVEL_ON   (RELE_ACTIVO_EN)
 #define NIVEL_OFF  ((RELE_ACTIVO_EN) == LOW ? HIGH : LOW)
 
@@ -570,7 +574,9 @@ void setup() {
   digitalWrite(RELE_PIN, NIVEL_OFF);
   pinMode(RELE_PIN, OUTPUT);
   digitalWrite(RELE_PIN, NIVEL_OFF);
-  pinMode(PUERTA_PIN, INPUT_PULLUP);
+  // Pull-down: sin el microswitch presionado el pin queda en LOW (puerta abierta).
+  // Se pone también una resistencia externa de 10 kΩ a GND: la interna es débil.
+  pinMode(PUERTA_PIN, PUERTA_CERRADA_EN == HIGH ? INPUT_PULLDOWN : INPUT_PULLUP);
 
   Serial.begin(115200);
 

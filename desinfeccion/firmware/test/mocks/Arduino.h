@@ -17,6 +17,7 @@
 #define OUTPUT 1
 #define INPUT 0
 #define INPUT_PULLUP 2
+#define INPUT_PULLDOWN 3
 #define ADC_11db 3
 #define WIFI_AP 2
 
