@@ -5,6 +5,7 @@ Ejecutar:  python app.py
 
 import os
 import queue
+import threading
 import re
 import time
 import tkinter as tk
@@ -18,7 +19,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 from database import FMT, Database
-from link import E_CICLO, E_ESPERA, E_LISTO, E_PUERTA, WIFI_SSID, WifiLink
+from link import ACTIVOS, AL_CALOR, AL_NINGUNA, AL_SENSOR, E_ALARMA, E_CICLO, E_ESPERA, E_LISTO, E_PUERTA, WIFI_SSID, WifiLink
 
 # La base de datos queda junto a app.py, sin importar desde qué carpeta se ejecute
 DB_REAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "equipo.db")
@@ -57,7 +58,76 @@ MENSAJES_ERR = {
     "ERR,BUSY": "Ya hay un ciclo en curso.",
     "ERR,STATE": "Ahora no se puede continuar el ciclo (cierra la puerta primero).",
     "ERR,ARG": "La duración debe estar entre 1 y 120 minutos.",
+    "ERR,ALARM": "No se puede: hay una alarma de temperatura activa. Espera a que se normalice.",
 }
+
+
+class Sonido:
+    """Alarmas sonoras por el parlante de la PC (en un hilo, para no congelar la ventana).
+
+    - puerta(): aviso de 2 s cuando se abre la puerta con un ciclo activo.
+    - alarma(True/False): pitido intermitente mientras haya sobrecalentamiento o falla del sensor.
+    """
+
+    def __init__(self, campana):
+        self._campana = campana            # respaldo si no hay winsound (Linux/Mac): self.bell()
+        self._puerta_hasta = 0.0
+        self._alarma = False
+        self._ev = threading.Event()
+        self._vivo = True
+        try:
+            import winsound
+
+            self._beep = winsound.Beep
+        except ImportError:
+            self._beep = None
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def puerta(self):
+        self._puerta_hasta = time.time() + 2.0
+        self._ev.set()
+
+    def alarma(self, activa):
+        if activa != self._alarma:
+            self._alarma = activa
+            self._ev.set()
+
+    def parar(self):
+        self._vivo = False
+        self._alarma = False
+        self._puerta_hasta = 0.0
+        self._ev.set()
+
+    def _tono(self, frecuencia, ms):
+        if self._beep:
+            try:
+                self._beep(frecuencia, ms)
+                return
+            except RuntimeError:
+                pass
+        try:
+            self._campana()
+        except Exception:
+            pass
+        time.sleep(ms / 1000.0)
+
+    def _run(self):
+        while self._vivo:
+            if time.time() < self._puerta_hasta:
+                # 2 s: cuatro pitidos de 300 ms
+                for _ in range(4):
+                    self._tono(1000, 300)
+                    time.sleep(0.2)
+                self._puerta_hasta = 0.0
+            elif self._alarma:
+                self._tono(1400, 250)
+                time.sleep(0.1)
+                self._tono(1000, 250)
+                self._ev.wait(0.4)
+                self._ev.clear()
+            else:
+                self._ev.wait(1.0)
+                self._ev.clear()
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -283,6 +353,9 @@ class App(ctk.CTk):
         self.ciclo_min = 0
         self.ciclo_id = None
         self.ciclo_aperturas = 0
+        self.alarma = AL_NINGUNA
+        self.silenciada = False
+        self.sonido = Sonido(self.bell)
 
         self._handshake_hecho = False
         self._alerta_enviada = None
@@ -535,6 +608,18 @@ class App(ctk.CTk):
         self.lbl_banner.pack(anchor="w", pady=(18, 0))
         self.lbl_banner_sub = ctk.CTkLabel(txt, text="", font=fuente(14), text_color=C["muted"], anchor="w")
         self.lbl_banner_sub.pack(anchor="w", pady=(2, 0))
+        self.btn_silenciar = ctk.CTkButton(
+            self.banner,
+            text="🔇  Silenciar alarma",
+            height=48,
+            corner_radius=12,
+            fg_color=C["dark"],
+            hover_color=C["card"],
+            text_color=C["text"],
+            font=fuente(15, "bold"),
+            command=self.silenciar_alarma,
+        )
+        self._silenciar_visible = False
 
         # Cuenta regresiva
         c1 = crear_card(p, "Ciclo de desinfección")
@@ -683,6 +768,13 @@ class App(ctk.CTk):
             else:
                 sub = "Pulsa Conectar (arriba a la derecha) para controlar los ciclos."
             self._set_banner("off", "SIN CONEXIÓN CON EL EQUIPO", sub)
+        elif e == E_ALARMA:
+            titulo = "SOBRECALENTAMIENTO" if self.alarma == AL_CALOR else "FALLA DEL SENSOR DE TEMPERATURA"
+            self._set_banner(
+                "bad",
+                f"{titulo} · FOCOS APAGADOS",
+                "El ciclo está en pausa. Cuando se normalice podrás continuarlo o apagarlo.",
+            )
         elif e == E_PUERTA or (e == E_LISTO and puerta):
             sub = (
                 "El ciclo está en pausa. Cierra la puerta para poder continuar."
@@ -702,14 +794,34 @@ class App(ctk.CTk):
                 "CICLO EN CURSO · FOCOS ENCENDIDOS",
                 "No abras la puerta: los focos se apagarán y el ciclo quedará en pausa.",
             )
+        elif self.alarma != AL_NINGUNA:
+            if self.alarma == AL_CALOR:
+                self._set_banner("bad", "SOBRECALENTAMIENTO", "No se puede iniciar un ciclo hasta que baje la temperatura.")
+            else:
+                self._set_banner("bad", "FALLA DEL SENSOR DE TEMPERATURA", "Revisa el LM35 (cable suelto o en corto). No se puede iniciar un ciclo.")
         else:
             self._set_banner("ok", "LISTO PARA DESINFECTAR", "Puerta cerrada. Elige la duración del ciclo.")
 
+        # Alarma sonora y botón Silenciar
+        sonar = conectado and self.alarma != AL_NINGUNA and not self.silenciada
+        self.sonido.alarma(sonar)
+        if sonar != self._silenciar_visible:
+            self._silenciar_visible = sonar
+            if sonar:
+                self.btn_silenciar.pack(side="right", padx=24)
+            else:
+                self.btn_silenciar.pack_forget()
+
         # Cuenta regresiva
-        if conectado and e in (E_CICLO, E_PUERTA, E_ESPERA):
+        if conectado and e in ACTIVOS:
             activo = e == E_CICLO
             self.lbl_cuenta.configure(text=mmss(self.restante), text_color=C["accent"] if activo else C["warn"])
-            estado_txt = {E_CICLO: "en curso", E_PUERTA: "en pausa (puerta abierta)", E_ESPERA: "en pausa (esperando decisión)"}[e]
+            estado_txt = {
+                E_CICLO: "en curso",
+                E_PUERTA: "en pausa (puerta abierta)",
+                E_ESPERA: "en pausa (esperando decisión)",
+                E_ALARMA: "en pausa (alarma)",
+            }[e]
             self.lbl_cuenta_sub.configure(text=f"Ciclo de {self.ciclo_min} min · {estado_txt}")
             avance = 1 - (self.restante / self.duracion) if self.duracion else 0
             self.pb_ciclo.set(max(0.0, min(1.0, avance)))
@@ -736,14 +848,15 @@ class App(ctk.CTk):
 
         # Botones
         self._btn(self.btn_continuar, conectado and e == E_ESPERA and not puerta, C["ok"], C["ok_hover"])
-        self._btn(self.btn_apagar, conectado and e in (E_CICLO, E_PUERTA, E_ESPERA), C["bad"], C["bad_hover"], C["dark"])
+        self._btn(self.btn_apagar, conectado and e in ACTIVOS, C["bad"], C["bad_hover"], C["dark"])
+        listo = conectado and e == E_LISTO and not puerta and self.alarma == AL_NINGUNA
         for b in self.btn_ciclo.values():
-            self._btn(b, conectado and e == E_LISTO and not puerta, C["accent"], C["accent_hover"])
-        self._btn(self.btn_ciclo_otro, conectado and e == E_LISTO and not puerta, C["accent"], C["accent_hover"])
+            self._btn(b, listo, C["accent"], C["accent_hover"])
+        self._btn(self.btn_ciclo_otro, listo, C["accent"], C["accent_hover"])
 
     # ------------------------------------------------------------------ acciones de control
     def iniciar_ciclo(self, minutos):
-        if self.link and self.estado == E_LISTO and not self.puerta_abierta:
+        if self.link and self.estado == E_LISTO and not self.puerta_abierta and self.alarma == AL_NINGUNA:
             self._enviar(f"START:{minutos}")
             self._msg("")
 
@@ -752,10 +865,14 @@ class App(ctk.CTk):
             self._enviar("CONTINUE")
 
     def apagar_ciclo(self):
-        if not self.link or self.estado not in (E_CICLO, E_PUERTA, E_ESPERA):
+        if not self.link or self.estado not in ACTIVOS:
             return
         if messagebox.askyesno("Apagar ciclo", "Se apagarán los focos y se cancelará el ciclo actual.\n\n¿Continuar?"):
             self._enviar("STOP")
+
+    def silenciar_alarma(self):
+        self.sonido.alarma(False)
+        self._enviar("MUTE")              # el ESP32 avisa a todos (celular incluido) que está silenciada
 
     def iniciar_ciclo_personalizado(self):
         try:
@@ -1103,6 +1220,8 @@ class App(ctk.CTk):
         self.ciclo_min = 0
         self.ciclo_id = None
         self.ciclo_aperturas = 0
+        self.alarma = AL_NINGUNA
+        self.silenciada = False
         self._refrescar_control()
 
     def _cargar_ajustes(self):
@@ -1166,7 +1285,7 @@ class App(ctk.CTk):
         self.lbl_conexion.configure(text=texto, text_color=C[nivel])
 
     def _ciclo_activo(self):
-        return self.estado in (E_CICLO, E_PUERTA, E_ESPERA)
+        return self.estado in ACTIVOS
 
     def alternar_conexion(self):
         if self.link:
@@ -1280,6 +1399,7 @@ class App(ctk.CTk):
 
     def _on_perdido(self, motivo):
         self.enlace_ok = False
+        self.sonido.alarma(False)
         if self._ciclo_activo():
             self._hubo_corte = True
             motivo += " Si hay un ciclo en curso, el equipo lo sigue controlando por su cuenta."
@@ -1302,13 +1422,21 @@ class App(ctk.CTk):
         self.restante = d["restante"]
         self.duracion = d["duracion"]
         self.ciclo_min = d["min"]
+        alarma_prev = self.alarma
+        self.alarma = d.get("alarma", AL_NINGUNA)
+        self.silenciada = d.get("silenciada", False)
+        if self.alarma != alarma_prev:
+            if self.alarma == AL_CALOR:
+                self._msg("ALARMA: sobrecalentamiento. Los focos se apagaron.", "bad")
+            elif self.alarma == AL_SENSOR:
+                self._msg("ALARMA: falla del sensor de temperatura. Los focos se apagaron.", "bad")
+            elif alarma_prev is not None and alarma_prev != AL_NINGUNA:
+                self._msg("La alarma de temperatura se normalizó.", "ok")
 
-        # Registro del ciclo en la base de datos
-        if self.estado in (E_CICLO, E_PUERTA, E_ESPERA) and prev in (None, E_LISTO) and not self.ciclo_id:
+        # Registro del ciclo en la base de datos (las aperturas de puerta se cuentan con el aviso E,DOOR)
+        if self.estado in ACTIVOS and prev in (None, E_LISTO) and not self.ciclo_id:
             self.ciclo_id = self.db.iniciar_ciclo(self.ciclo_min or round(self.duracion / 60))
             self.ciclo_aperturas = 0
-        elif prev == E_CICLO and self.estado == E_PUERTA:
-            self.ciclo_aperturas += 1
         elif self.estado == E_LISTO and self.ciclo_id:
             # el aviso E,... no llegó (p. ej. el ciclo terminó mientras no había enlace)
             self._cerrar_registro_ciclo("Sin conexión" if self._hubo_corte else "Detenido", max(0, dur_prev - rest_prev))
@@ -1316,7 +1444,13 @@ class App(ctk.CTk):
 
     def _on_evento(self, ev):
         self._marcar_vivo()
-        if not self.ciclo_id:
+        if ev["tipo"] == "DOOR":
+            # se abrió la puerta con un ciclo activo: aviso sonoro de 2 s
+            self.sonido.puerta()
+            if self.ciclo_id:
+                self.ciclo_aperturas += 1
+            return
+        if ev["tipo"] not in ("DONE", "STOP") or not self.ciclo_id:
             return
         if ev["tipo"] == "DONE":
             self._cerrar_registro_ciclo("Completado", ev["seg"])
@@ -1528,6 +1662,7 @@ class App(ctk.CTk):
         ):
             return
         self._vivo = False
+        self.sonido.parar()
         if self.ciclo_id:
             self._cerrar_registro_ciclo("Interrumpido", max(0, self.duracion - self.restante))
         if self.link:

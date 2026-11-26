@@ -1,12 +1,14 @@
-# Equipo de desinfección · ESP32 por WiFi + interfaz en VS Code
+# Equipo de desinfección · ESP32 por WiFi + interfaz en PC y celular
 
 ```
 desinfeccion/
-├── firmware/esp32_desinfeccion/     ← se carga al ESP32 con Arduino IDE (los DOS archivos juntos)
+├── firmware/esp32_desinfeccion/     ← se carga al ESP32 con Arduino IDE (los TRES archivos juntos)
 │   ├── esp32_desinfeccion.ino
-│   └── control_ciclo.h
+│   ├── control_ciclo.h
+│   └── pagina_web.h    (la página para el celular)
 ├── app/                             ← interfaz y base de datos (VS Code)
-│   ├── app.py          (ejecutar este)
+│   ├── iniciar.py      (ejecutar este: prepara el .venv si falta y abre app.py)
+│   ├── app.py          (la interfaz)
 │   ├── database.py     (SQLite: equipo.db se crea sola junto a app.py)
 │   ├── link.py         (enlace WiFi con el ESP32)
 │   └── requirements.txt
@@ -32,6 +34,28 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 
 > **SEGURIDAD:** los focos UV-C dañan ojos y piel. El ESP32 apaga los focos al abrir la puerta, pero la protección principal debe ser además un **interruptor de seguridad de puerta en serie con la alimentación de los focos** (corta la energía físicamente, sin depender del software). Usa un relé dimensionado para la corriente y el voltaje de los focos, y deja la parte de red eléctrica a una persona calificada.
 
+## Desde el celular (o cualquier navegador)
+
+1. Conecta el celular a la red WiFi **DESINFECCION-ESP32** (misma clave). Si Android avisa "sin Internet", elige **mantener la conexión**. Si no carga la página, apaga los datos móviles un momento.
+2. Abre el navegador en **http://192.168.4.1**.
+3. Toca **Activar sonido** (los navegadores exigen un toque antes de poder sonar).
+
+Muestra lo mismo que la pantalla principal de la PC: cuenta regresiva, puerta, focos, temperatura, iniciar (10/15/20 min u otra duración), continuar, apagar y silenciar la alarma. Las **opciones avanzadas** (historial, mantenimiento, ajustes) siguen solo en la PC, porque la base de datos vive ahí. PC y celulares pueden estar conectados a la vez (hasta 4 dispositivos en la red del equipo). Mientras la PC esté conectada, los ciclos iniciados desde el celular también se guardan en `equipo.db`.
+
+Con la pantalla del celular apagada o el navegador en segundo plano, el sistema pausa la página y no suena. Para vigilar un ciclo deja la página abierta y la pantalla encendida.
+
+## Alarmas
+
+Suenan por el parlante de la PC (interfaz abierta) y por el celular (página abierta con el sonido activado; también vibra). **No hay buzzer en el equipo:** si no hay ningún dispositivo con la interfaz abierta, el aviso solo aparece en la LCD.
+
+| Alarma | Cuándo | Qué hace el equipo | Sonido |
+|---|---|---|---|
+| **Puerta abierta** | se abre la puerta con un ciclo activo | apaga focos y pausa (como siempre) | 4 pitidos, **2 s** |
+| **Sobrecalentamiento** | temperatura ≥ **50 °C** (se normaliza bajo 45 °C) | apaga focos, pausa el ciclo, no deja iniciar | intermitente hasta **Silenciar** o hasta que se normalice |
+| **Falla del sensor** | el LM35 da una lectura imposible (desconectado o en corto) | igual que sobrecalentamiento | igual |
+
+Al normalizarse una alarma, el ciclo **no se reanuda solo**: pulsa Continuar o Apagar. "Silenciar" en un dispositivo silencia la alarma en todos. Los umbrales se cambian en el `.ino` (`TEMP_ALARMA_C`, `TEMP_REARME_C`). La temperatura que se vigila es la que se muestra en pantalla (con la base de 23 °C aplicada).
+
 ## Cómo funciona
 
 - **Pantalla principal = control:** ciclos de **10, 15 y 20 min**, más un campo para **cualquier duración de 1 a 120 min**.
@@ -48,10 +72,10 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 
 1. Gestor de placas → instala **"esp32 by Espressif Systems"** (versión 2.x o 3.x).
 2. Gestor de librerías → instala **"LiquidCrystal I2C"** (Frank de Brabander). WiFi, Wire y Preferences ya vienen incluidos.
-3. Abre `esp32_desinfeccion.ino` (la carpeta debe tener el `.ino` **y** `control_ciclo.h`).
+3. Abre `esp32_desinfeccion.ino` (la carpeta debe tener el `.ino`, `control_ciclo.h` **y** `pagina_web.h`).
 4. **Cambia la clave WiFi** (`WIFI_PASS`, mínimo 8 caracteres). El nombre de la red es `DESINFECCION-ESP32`; si lo cambias, cámbialo también en `app/link.py` (`WIFI_SSID`).
 5. Herramientas → Placa **ESP32 Dev Module** → el puerto del ESP32 → **Subir** (si queda en `Connecting......`, mantén **BOOT**).
-6. Abre el Monitor Serie a **115200**: debes ver `READY,ESP32-DESINF,3`, la línea `WiFi DESINFECCION-ESP32  IP 192.168.4.1 ...` y luego líneas `S,0,0,...` y `D,23.0,...`. La LCD muestra el nombre de la red y la IP.
+6. Abre el Monitor Serie a **115200**: debes ver `READY,ESP32-DESINF,3`, la línea `WiFi DESINFECCION-ESP32  IP 192.168.4.1 ... web http://192.168.4.1` y luego líneas `S,0,0,...` y `D,23.0,...`. La LCD muestra el nombre de la red y la IP.
 7. **Prueba la puerta ANTES de conectar los focos:** abre y cierra la puerta y mira el segundo número de `S,...` (0 = cerrada, 1 = abierta). Si está al revés, cambia `PUERTA_CERRADA_EN`.
 8. Prueba el relé sin focos: en el Monitor Serie escribe `START:1` (enviar con Enter). Debe sonar el relé con la puerta cerrada; ábrela y debe soltar. `STOP` lo apaga.
 
@@ -62,6 +86,8 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 
 ## Paso 3 · Abrir la interfaz (VS Code)
 
+Lo más fácil: abre `app/iniciar.py` en VS Code y pulsa ▶. Si el `.venv` falta o está roto, lo crea e instala las librerías (necesita Internet esa primera vez) y luego abre la interfaz. A mano:
+
 ```
 cd app
 python -m venv .venv
@@ -69,6 +95,8 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 python app.py
 ```
+
+> El proyecto está dentro de OneDrive: OneDrive suele dañar los `.venv` (miles de archivos). Si vuelve a fallar, basta con correr `iniciar.py`; mejor aún, guarda el proyecto fuera de OneDrive.
 
 La app se conecta sola al equipo (arriba a la derecha dice "Conectado a 192.168.4.1"). Si se pierde el enlace, reintenta cada 2 s.
 
@@ -85,6 +113,10 @@ La app se conecta sola al equipo (arriba a la derecha dice "Conectado a 192.168.
 | El ESP32 se reinicia al encender los focos | Fuente de alimentación insuficiente o ruido del relé. |
 | `No module named customtkinter` | Instala con `python -m pip install -r requirements.txt` en el mismo Python que ejecuta la app. |
 | Hay otra IP | Ajustes > "IP del ESP32" (por defecto 192.168.4.1). |
+| El celular no abre 192.168.4.1 | ¿Está en la red `DESINFECCION-ESP32`? Acepta "mantener conexión sin Internet" o apaga los datos móviles. |
+| El celular no suena | Toca "Activar sonido", sube el volumen multimedia y deja la pantalla encendida. |
+| "FALLA DEL SENSOR" | Revisa el cable OUT del LM35 a GPIO 34 y su alimentación. |
+| `.venv` no se activa / falta `app.py` | Ejecuta `iniciar.py`; si faltan archivos, cópialos del respaldo de GitHub. |
 
 ## Pruebas de desarrollo (opcional)
 

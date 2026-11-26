@@ -144,8 +144,49 @@ int main() {
     CHECK(c.iniciar(120, t) == nullptr);
   }
 
+  // ---- Alarma (sobrecalentamiento / falla del sensor): apaga focos, pausa y NO reanuda sola
+  {
+    ControlCiclo c; t = 0; puerta_cruda_abierta = false;
+    paso(c, 400);
+    c.ponerBloqueo(true);
+    CHECK(std::string(c.iniciar(10, t)) == "ALARM");
+    c.ponerBloqueo(false);
+    CHECK(c.iniciar(10, t) == nullptr && c.focosEncendidos());
+    paso(c, 3000);
+    uint32_t rest = c.restanteS;
+    c.ponerBloqueo(true);
+    CHECK(c.estado == E_ALARMA && !c.focosEncendidos());
+    paso(c, 20000);
+    CHECK(c.restanteS == rest);                      // el tiempo no corre
+    CHECK(std::string(c.continuar(t)) == "STATE");
+    c.ponerBloqueo(false);
+    CHECK(c.estado == E_ESPERA && !c.focosEncendidos());   // no reanuda sola
+    c.ponerBloqueo(true);
+    CHECK(c.estado == E_ALARMA);
+    // puerta abierta durante la alarma -> pausa por puerta; al cerrar sigue la alarma
+    vaciar(c);
+    puerta_cruda_abierta = true; paso(c, 10);
+    CHECK(c.estado == E_PUERTA);
+    Evento e; bool hay = false;
+    while (c.sacarEvento(e)) if (e.tipo == EV_PUERTA_ABIERTA) { hay = true; CHECK(e.b == 1); }
+    CHECK(hay);
+    puerta_cruda_abierta = false; paso(c, 400);
+    CHECK(c.estado == E_ALARMA && !c.focosEncendidos());
+    c.ponerBloqueo(false);
+    CHECK(c.estado == E_ESPERA);
+    CHECK(c.continuar(t) == nullptr && c.focosEncendidos());
+    c.detener();
+    // puerta abierta SIN ciclo: el evento no marca ciclo activo (sin aviso sonoro)
+    vaciar(c);
+    puerta_cruda_abierta = true; paso(c, 10);
+    hay = false;
+    while (c.sacarEvento(e)) if (e.tipo == EV_PUERTA_ABIERTA) { hay = true; CHECK(e.b == 0); }
+    CHECK(hay);
+    puerta_cruda_abierta = false; paso(c, 400);
+  }
+
   // ---- Prueba aleatoria: INVARIANTE DE SEGURIDAD
-  //      Si el relé estaría encendido, la puerta cruda debe leerse CERRADA y el estado ser E_CICLO.
+  //      Si el relé estaría encendido, la puerta cruda debe leerse CERRADA, sin alarma y el estado ser E_CICLO.
   {
     srand(12345);
     ControlCiclo c; t = 0; puerta_cruda_abierta = true;
@@ -161,11 +202,12 @@ int main() {
         case 0: c.iniciar(1 + rand() % 3, t); break;
         case 1: c.continuar(t); break;
         case 2: if (rand() % 4 == 0) c.detener(); break;
+        case 3: c.ponerBloqueo(rand() % 3 == 0); break;
         default: break;
       }
       if (c.focosEncendidos()) {
         encendidos++;
-        if (puerta_cruda_abierta || c.estado != E_CICLO || c.puertaAbierta) { printf("INVARIANTE ROTO i=%ld\n", i); fallos++; break; }
+        if (puerta_cruda_abierta || c.estado != E_CICLO || c.puertaAbierta || c.bloqueo) { printf("INVARIANTE ROTO i=%ld\n", i); fallos++; break; }
       }
       // un ciclo en pausa nunca avanza el reloj
       Evento e; while (c.sacarEvento(e)) {}

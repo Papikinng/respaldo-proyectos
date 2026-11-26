@@ -184,6 +184,92 @@ int main() {
   Serial.in += "STOP\n"; paso(10);                  // también se puede apagar por el Monitor Serie
   CHECK(ctl.estado == E_REPOSO);
 
+  // ---- Aviso de puerta (E,DOOR) solo con un ciclo activo
+  {
+    auto c4 = std::make_shared<ClienteImpl>();
+    mock_pending_client = c4; paso(50); cl = c4;
+    mock_mv = 280; enviar("BASE:23"); esperar(4000);
+    uint32_t av0 = avisosPuerta;
+    puerta(true); paso(50); puerta(false); esperar(2000);        // sin ciclo: sin aviso
+    CHECK(!tiene(cl->tx, "E,DOOR") && avisosPuerta == av0);
+    enviar("START:10");
+    CHECK(rele_on());
+    cl->tx.clear();
+    puerta(true); una_vuelta();
+    CHECK(!rele_on());
+    paso(20);
+    CHECK(tiene(cl->tx, "E,DOOR,") && avisosPuerta == av0 + 1);
+    puerta(false); esperar(2000);
+    CHECK(empieza(ultima(cl->tx, "S,"), "S,3,0,"));
+
+    // ---- Sobrecalentamiento: apaga focos, pausa, suena hasta silenciar y no reanuda solo
+    enviar("CONTINUE");
+    CHECK(rele_on());
+    cl->tx.clear();
+    mock_mv = 600;                                   // 60 °C reales -> ~53 °C mostrados (base calibrada)
+    esperar(12000);
+    CHECK(alarma == AL_CALOR && !rele_on() && ctl.estado == E_ALARMA);
+    CHECK(empieza(ultima(cl->tx, "S,"), "S,4,0,") && tiene(ultima(cl->tx, "S,"), ",1,0"));
+    CHECK(std::string(mock_lcd[0], 13) == "!! SOBRECALOR");
+    uint32_t rest = ctl.restanteS;
+    enviar("CONTINUE"); CHECK(tiene(cl->tx, "ERR,STATE"));
+    enviar("MUTE");     CHECK(tiene(cl->tx, "OK,MUTE"));
+    paso(1100);
+    CHECK(silenciada && tiene(ultima(cl->tx, "S,"), ",1,1"));
+    mock_mv = 300; esperar(15000);                   // se enfría por debajo de 45 °C
+    CHECK(alarma == AL_NINGUNA && !silenciada && ctl.estado == E_ESPERA && !rele_on());
+    CHECK(ctl.restanteS == rest);
+    CHECK(tiene(ultima(cl->tx, "S,"), ",0,0"));
+
+    // ---- Falla del sensor (LM35 desconectado): también apaga focos
+    enviar("CONTINUE");
+    CHECK(rele_on());
+    mock_mv = 0; esperar(5000);
+    CHECK(alarma == AL_SENSOR && !rele_on() && ctl.estado == E_ALARMA);
+    CHECK(std::string(mock_lcd[0], 15) == "!! FALLA SENSOR");
+    mock_mv = 300; esperar(5000);
+    CHECK(alarma == AL_NINGUNA && ctl.estado == E_ESPERA && !rele_on());
+    enviar("STOP");
+    CHECK(ctl.estado == E_REPOSO);
+    mock_mv = 0; esperar(5000);                      // alarma en reposo: no deja iniciar
+    enviar("START:5"); CHECK(tiene(cl->tx, "ERR,ALARM") && !rele_on());
+    mock_mv = 300; esperar(5000);
+    CHECK(alarma == AL_NINGUNA);
+  }
+
+  // ---- Página web (celular): estado JSON, órdenes y aviso de puerta
+  {
+    mock_al_esperar = [] { una_vuelta(); };          // el loop corre mientras la web espera respuesta
+    CHECK(mock_tareas >= 1);                         // la web corre en su propia tarea
+    std::string pag = mock_peticion(web, HTTP_GET, "/");
+    CHECK(tiene(pag, "<!DOCTYPE html>") && tiene(pag, "/api/estado") && tiene(pag, "viewport"));
+    CHECK(tiene(mock_peticion(web, HTTP_GET, "/generate_204"), "<!DOCTYPE html>"));
+    paso(20);
+    std::string j = mock_peticion(web, HTTP_GET, "/api/estado");
+    CHECK(tiene(j, "\"e\":0") && tiene(j, "\"p\":0") && tiene(j, "\"a\":0"));
+    std::string r = mock_peticion(web, HTTP_POST, "/api/cmd", "START:12");
+    CHECK(tiene(r, "\"ok\":true") && rele_on() && ctl.totalS == 720);
+    paso(20);
+    j = mock_peticion(web, HTTP_GET, "/api/estado");
+    CHECK(tiene(j, "\"e\":1") && tiene(j, "\"d\":720") && tiene(j, "\"m\":12"));
+    r = mock_peticion(web, HTTP_POST, "/api/cmd", "START:12");
+    CHECK(tiene(r, "\"ok\":false") && tiene(r, "ERR,BUSY"));
+    r = mock_peticion(web, HTTP_POST, "/api/cmd", "HORAS:0");      // órdenes avanzadas: no por la web
+    CHECK(tiene(r, "ERR,CMD") && ctl.focosS != 0);
+    uint32_t n0 = avisosPuerta;
+    puerta(true); una_vuelta();
+    CHECK(!rele_on());
+    paso(20);
+    j = mock_peticion(web, HTTP_GET, "/api/estado");
+    CHECK(tiene(j, "\"e\":2") && tiene(j, ("\"n\":" + std::to_string(n0 + 1)).c_str()));
+    puerta(false); paso(500);
+    r = mock_peticion(web, HTTP_POST, "/api/cmd", "CONTINUE");
+    CHECK(tiene(r, "\"ok\":true") && rele_on());
+    r = mock_peticion(web, HTTP_POST, "/api/cmd", "STOP");
+    CHECK(tiene(r, "\"ok\":true") && !rele_on() && ctl.estado == E_REPOSO);
+    mock_al_esperar = nullptr;
+  }
+
   // ---- Reinicio del equipo: arranca con focos apagados y conserva las horas
   uint32_t guardadas = Preferences::nvs()["focos"];
   ctl = ControlCiclo();
@@ -203,11 +289,12 @@ int main() {
       if (rand() % 300 == 0) { pa = !pa; puerta(pa); }
       if (rand() % 2500 == 0) { c3->rx += cmds[rand() % 7]; c3->rx += "\n"; }
       if (rand() % 5000 == 0) c3->rx += "PING\n";
+      if (rand() % 20000 == 0) mock_mv = (rand() % 3 == 0) ? 600 : 280;   // sobrecalentamiento a ratos
       una_vuelta(5 + rand() % 20);
       if (!c3->conectado) { c3 = std::make_shared<ClienteImpl>(); mock_pending_client = c3; }
       if (rele_on()) {
         encendidos++;
-        if (mock_pin_in[PUERTA_PIN] != PUERTA_CERRADA_EN || ctl.estado != E_CICLO) { printf("INVARIANTE ROTO i=%ld\n", i); fallos++; break; }
+        if (mock_pin_in[PUERTA_PIN] != PUERTA_CERRADA_EN || ctl.estado != E_CICLO || alarma != AL_NINGUNA) { printf("INVARIANTE ROTO i=%ld\n", i); fallos++; break; }
       }
     }
     printf("fuzz sketch: relé encendido en %ld vueltas\n", encendidos);

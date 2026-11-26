@@ -12,7 +12,7 @@ NOOP = {
     "pack", "grid", "place", "pack_forget", "grid_remove", "grid_forget", "pack_propagate", "grid_propagate",
     "columnconfigure", "rowconfigure", "tkraise", "lift", "grab_set", "grab_release", "focus", "focus_set",
     "bind", "protocol", "title", "geometry", "minsize", "resizable", "transient", "destroy", "mainloop",
-    "update", "update_idletasks", "winfo_exists", "yview", "tag_configure", "selection", "see", "draw_idle", "set",
+    "update", "update_idletasks", "bell", "winfo_exists", "yview", "tag_configure", "selection", "see", "draw_idle", "set",
 }
 
 

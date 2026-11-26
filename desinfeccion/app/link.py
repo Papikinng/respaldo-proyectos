@@ -14,7 +14,11 @@ HOST_DEFECTO = "192.168.4.1"
 PUERTO_DEFECTO = 5000
 
 # Estados del equipo (los mismos que el firmware)
-E_LISTO, E_CICLO, E_PUERTA, E_ESPERA = 0, 1, 2, 3
+E_LISTO, E_CICLO, E_PUERTA, E_ESPERA, E_ALARMA = 0, 1, 2, 3, 4
+ACTIVOS = (E_CICLO, E_PUERTA, E_ESPERA, E_ALARMA)      # hay un ciclo (en curso o en pausa)
+
+# Alarmas de temperatura (campo 7 de la línea S)
+AL_NINGUNA, AL_CALOR, AL_SENSOR = 0, 1, 2
 
 PING_CADA_S = 2.0          # el firmware corta la conexión si pasan 10 s sin recibir nada
 SIN_DATOS_S = 6.0          # sin recibir nada del ESP32 en este tiempo se da el enlace por perdido
@@ -49,6 +53,8 @@ def parsear_linea(linea):
                     "restante": int(partes[3]),
                     "duracion": int(partes[4]),
                     "min": int(partes[5]),
+                    "alarma": int(partes[6]) if len(partes) > 6 else AL_NINGUNA,
+                    "silenciada": partes[7].strip() == "1" if len(partes) > 7 else False,
                 },
             )
         if tag == "E" and len(partes) >= 2:

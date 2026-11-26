@@ -13,9 +13,18 @@
   (WiFi, Wire y Preferences vienen con el soporte de ESP32 de Espressif, versión 2.x o 3.x)
 
   COMUNICACIÓN
-    El ESP32 crea su propia red WiFi (WIFI_SSID / WIFI_PASS). La PC se conecta a esa red y la
-    interfaz de VS Code se enlaza por TCP a 192.168.4.1:5000. El mismo protocolo funciona
-    también por el Monitor Serie (115200) para pruebas.
+    El ESP32 crea su propia red WiFi (WIFI_SSID / WIFI_PASS). Desde esa red:
+      - Celular o cualquier navegador: http://192.168.4.1 (página web servida por el ESP32).
+      - Interfaz de la PC (app.py): TCP a 192.168.4.1:5000.
+    El mismo protocolo de texto funciona también por el Monitor Serie (115200) para pruebas.
+    La página web corre en su propia tarea: aunque un celular sea lento, no frena el loop de seguridad.
+
+  ALARMAS (suenan en el celular y en la PC que tengan la interfaz abierta)
+    - Sobrecalentamiento: temperatura >= TEMP_ALARMA_C. Se normaliza al bajar de TEMP_REARME_C.
+    - Falla del sensor de temperatura: lectura imposible del LM35 (desconectado o en corto).
+    - Con cualquiera de las dos los focos se apagan y el ciclo queda en pausa; al normalizarse
+      NO se reanuda solo. La alarma suena hasta que alguien pulse "Silenciar" o se normalice.
+    - Puerta abierta con un ciclo activo: aviso sonoro de 2 s (evento E,DOOR).
 
   SEGURIDAD (la hace el propio ESP32, no depende de la PC ni del WiFi):
     - Los focos solo se encienden con un ciclo activo Y la puerta cerrada.
@@ -24,6 +33,7 @@
       "Continuar ciclo" o "Apagar ciclo".
     - Si se va la luz o se reinicia el ESP32, arranca con los focos apagados.
     - Si se pierde el WiFi o se cierra la app, el ciclo sigue y la puerta sigue mandando.
+    - Con sobrecalentamiento o falla del sensor de temperatura los focos se apagan.
 
   Horas de uso = tiempo con los focos encendidos (se guarda en memoria no volátil).
 
@@ -31,16 +41,21 @@
     ESP32 -> PC
       READY,ESP32-DESINF,3
       D,<temp>,<temp_real>,<segundos_focos>,<alerta 0/1>               cada 1.5 s
-      S,<estado>,<puerta_abierta 0/1>,<restante_s>,<duracion_s>,<min>  cada 1 s y al cambiar
+      S,<estado>,<puerta_abierta 0/1>,<restante_s>,<duracion_s>,<min>,<alarma>,<silenciada 0/1>
+                                                                       cada 1 s y al cambiar
           estado: 0 = listo, 1 = ciclo en curso, 2 = puerta abierta (pausa),
-                  3 = puerta cerrada, esperando decisión
+                  3 = puerta cerrada, esperando decisión, 4 = pausa por alarma
+          alarma: 0 = ninguna, 1 = sobrecalentamiento, 2 = falla del sensor de temperatura
       E,DONE,<seg_con_focos>  |  E,STOP,<seg_con_focos>                fin de ciclo
-      OK,<cmd> | ERR,<DOOR|BUSY|STATE|ARG|CMD> | PONG
+      E,DOOR,<restante_s>                                              se abrió la puerta con un ciclo activo
+      OK,<cmd> | ERR,<DOOR|BUSY|STATE|ARG|ALARM|CMD> | PONG
     PC -> ESP32
       START:<min>   inicia un ciclo (1-120 min), solo si está listo y la puerta está cerrada
       CONTINUE      reanuda el ciclo (solo con la puerta cerrada y en espera)
       STOP          apaga el ciclo
+      MUTE          silencia la alarma actual (vuelve a sonar si aparece otra)
       PING | STATUS | BASE:23.0 | BASE:OFF | HORAS:<seg> | NEXT:<seg> | ALERT:0|1
+    Web (celular): GET /  ·  GET /api/estado (JSON)  ·  POST /api/cmd  c=START:<min>|CONTINUE|STOP|MUTE
 */
 
 #include <stdarg.h>
@@ -53,13 +68,17 @@
 #include <LiquidCrystal_I2C.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <WebServer.h>
 #include "control_ciclo.h"
+#include "pagina_web.h"
 
 // ---------------- Red WiFi (la crea el ESP32) ----------------
 #define WIFI_SSID   "DESINFECCION-ESP32"
 #define WIFI_PASS   "desinfeccion2026"   // mínimo 8 caracteres. CÁMBIALA.
 #define WIFI_CANAL  6
 #define TCP_PORT    5000
+#define WEB_PORT    80
+#define MAX_CLIENTES_WIFI 4                // PC + celulares conectados a la vez a la red del equipo
 #ifndef SIN_ACTIVIDAD_MS
 #define SIN_ACTIVIDAD_MS  10000          // sin recibir nada de la PC en 10 s -> se corta la conexión
 #endif
@@ -89,6 +108,16 @@
 #define FILTRO           0.3
 #define BASE_INICIAL     23.0
 
+// ---------------- Alarmas de temperatura ----------------
+#define TEMP_ALARMA_C     50.0   // sobrecalentamiento: apaga focos y suena la alarma
+#define TEMP_REARME_C     45.0   // la alarma se normaliza al bajar de esta temperatura
+#define LM35_MIN_MV       20     // por debajo (< 2 °C) el sensor se da por desconectado
+#define LM35_MAX_MV       1500   // por encima (> 150 °C) el sensor se da por en corto
+#define VENTANAS_FALLA    2      // lecturas seguidas (de 1.5 s) para dar o quitar la falla del sensor
+#define AL_NINGUNA        0
+#define AL_CALOR          1
+#define AL_SENSOR         2
+
 // ---------------- Horas de focos ----------------
 #define GUARDAR_CADA_S   60     // Guarda las horas de focos cada minuto de uso (y al terminar/pausar)
 
@@ -97,6 +126,7 @@ LiquidCrystal_I2C lcd(LCD_ADDR, LCD_COLS, LCD_ROWS);
 Preferences prefs;
 WiFiServer servidor(TCP_PORT);
 WiFiClient cliente;
+WebServer web(WEB_PORT);
 
 float tempBase = BASE_INICIAL;
 bool  usarBase = true, recalibrar = true, filtroListo = false;
@@ -106,10 +136,20 @@ uint32_t proximoMantS    = 0;      // 0 = sin definir
 uint32_t ultimoGuardadoS = 0;
 bool     alertaPC        = false;
 
+uint8_t  alarma          = AL_NINGUNA;   // alarma de temperatura activa
+bool     silenciada      = false;        // alguien pulsó "Silenciar" para la alarma actual
+bool     calor           = false;
+int      lecturasMalas   = 0, lecturasBuenas = 0;
+bool     sensorFalla     = false;
+uint32_t avisosPuerta    = 0;            // veces que se abrió la puerta con un ciclo activo
+
 unsigned long tMuestra = 0, tEstado = 0, tLCD = 0, ultimoRxMs = 0;
 int      nMuestras = 0;
 uint32_t sumaMv = 0;
 bool     enviarYa = false;
+
+void actualizarAlarma();
+void aplicarRele();
 
 struct Linea { char b[72]; uint8_t n; };
 Linea lineaSerie = {{0}, 0};
@@ -152,8 +192,9 @@ void guardarSiHaceFalta() {
 
 // ---------------------------------------------------------------
 void enviarEstado() {
-  emitirf("S,%d,%d,%lu,%lu,%lu", (int)ctl.estado, ctl.puertaAbierta ? 1 : 0,
-          (unsigned long)ctl.restanteS, (unsigned long)ctl.totalS, (unsigned long)(ctl.totalS / 60));
+  emitirf("S,%d,%d,%lu,%lu,%lu,%d,%d", (int)ctl.estado, ctl.puertaAbierta ? 1 : 0,
+          (unsigned long)ctl.restanteS, (unsigned long)ctl.totalS, (unsigned long)(ctl.totalS / 60),
+          (int)alarma, silenciada ? 1 : 0);
 }
 
 void publicarTemperatura(float tMostrada, float tReal) {
@@ -166,16 +207,22 @@ void atenderEventos() {
   while (ctl.sacarEvento(e)) {
     if (e.tipo == EV_FIN_COMPLETO) emitirf("E,DONE,%lu", (unsigned long)e.b);
     else if (e.tipo == EV_FIN_DETENIDO) emitirf("E,STOP,%lu", (unsigned long)e.b);
+    else if (e.tipo == EV_PUERTA_ABIERTA && e.b == 1) {   // aviso de 2 s en el celular y la PC
+      avisosPuerta++;
+      emitirf("E,DOOR,%lu", (unsigned long)e.a);
+    }
     enviarYa = true;
   }
 }
 
 void enviarEstadoSiToca() {
-  static int ultEstado = -1;
-  static bool ultPuerta = false;
-  if ((int)ctl.estado != ultEstado || ctl.puertaAbierta != ultPuerta) {
+  static int ultEstado = -1, ultAlarma = -1;
+  static bool ultPuerta = false, ultSil = false;
+  if ((int)ctl.estado != ultEstado || ctl.puertaAbierta != ultPuerta || (int)alarma != ultAlarma || silenciada != ultSil) {
     ultEstado = (int)ctl.estado;
     ultPuerta = ctl.puertaAbierta;
+    ultAlarma = (int)alarma;
+    ultSil = silenciada;
     enviarYa = true;
   }
   if (enviarYa || millis() - tEstado >= 1000) {
@@ -210,9 +257,17 @@ void actualizarLCD() {
       snprintf(l0, sizeof(l0), "Puerta cerrada");
       snprintf(l1, sizeof(l1), "Continuar/Apagar");
       break;
+    case E_ALARMA:
+      snprintf(l0, sizeof(l0), alarma == AL_SENSOR ? "!! FALLA SENSOR" : "!! SOBRECALOR");
+      snprintf(l1, sizeof(l1), "Focos apagados");
+      break;
     default:  // E_REPOSO
       snprintf(l0, sizeof(l0), "Temp: %5.1f%cC", tempFiltrada, (char)223);
-      if (ctl.puertaAbierta)
+      if (alarma == AL_SENSOR)
+        snprintf(l0, sizeof(l0), "!! FALLA SENSOR");
+      if (alarma != AL_NINGUNA)
+        snprintf(l1, sizeof(l1), alarma == AL_SENSOR ? "Revisa el LM35" : "!! SOBRECALOR");
+      else if (ctl.puertaAbierta)
         snprintf(l1, sizeof(l1), "PUERTA ABIERTA");
       else if (alertaActiva() && ((millis() / 2000) % 2 == 0))
         snprintf(l1, sizeof(l1), "!! MANTENIMIENTO");
@@ -225,12 +280,13 @@ void actualizarLCD() {
 }
 
 void actualizarLCDSiToca() {
-  static int ultEstado = -1;
+  static int ultEstado = -1, ultAlarma = -1;
   static bool ultPuerta = false;
-  bool cambio = ((int)ctl.estado != ultEstado) || (ctl.puertaAbierta != ultPuerta);
+  bool cambio = ((int)ctl.estado != ultEstado) || (ctl.puertaAbierta != ultPuerta) || ((int)alarma != ultAlarma);
   if (cambio || millis() - tLCD >= 500) {
     ultEstado = (int)ctl.estado;
     ultPuerta = ctl.puertaAbierta;
+    ultAlarma = (int)alarma;
     tLCD = millis();
     actualizarLCD();
   }
@@ -246,9 +302,22 @@ void muestrear() {
   nMuestras++;
   if (nMuestras < MUESTRAS) return;
 
-  float tempReal = (sumaMv / (float)MUESTRAS) / 10.0f;   // LM35: 10 mV por °C
+  float mv = sumaMv / (float)MUESTRAS;
+  float tempReal = mv / 10.0f;                           // LM35: 10 mV por °C
   sumaMv = 0;
   nMuestras = 0;
+
+  // Falla del sensor: lectura imposible varias veces seguidas
+  bool mala = (mv < LM35_MIN_MV) || (mv > LM35_MAX_MV);
+  if (mala) { lecturasMalas++; lecturasBuenas = 0; }
+  else      { lecturasBuenas++; lecturasMalas = 0; }
+  if (!sensorFalla && lecturasMalas >= VENTANAS_FALLA) sensorFalla = true;
+  if (sensorFalla && lecturasBuenas >= VENTANAS_FALLA) { sensorFalla = false; filtroListo = false; }
+  if (mala) {                       // no se usa una lectura imposible para la temperatura
+    publicarTemperatura(tempFiltrada, tempReal);
+    actualizarAlarma();
+    return;
+  }
 
   if (recalibrar) {
     offsetC = usarBase ? (tempBase - tempReal) : 0;
@@ -260,31 +329,50 @@ void muestrear() {
   if (!filtroListo) { tempFiltrada = t; filtroListo = true; }
   else tempFiltrada += FILTRO * (t - tempFiltrada);
 
+  // Sobrecalentamiento con histéresis
+  if (!calor && tempFiltrada >= TEMP_ALARMA_C) calor = true;
+  else if (calor && tempFiltrada < TEMP_REARME_C) calor = false;
+
   publicarTemperatura(tempFiltrada, tempReal);
+  actualizarAlarma();
+}
+
+void actualizarAlarma() {
+  uint8_t nueva = sensorFalla ? AL_SENSOR : (calor ? AL_CALOR : AL_NINGUNA);
+  if (nueva == alarma) return;
+  if (nueva != AL_NINGUNA) silenciada = false;   // una alarma nueva vuelve a sonar
+  alarma = nueva;
+  if (alarma == AL_NINGUNA) silenciada = false;
+  ctl.ponerBloqueo(alarma != AL_NINGUNA);
+  aplicarRele();
+  enviarYa = true;
 }
 
 // ---------------------------------------------------------------
-void procesarComando(char* c) {
+// Ejecuta una orden y deja la respuesta en `out` (vacía si no hay respuesta).
+void procesarComando(char* c, char* out, size_t n_out) {
+  out[0] = 0;
+#define RESP(...) snprintf(out, n_out, __VA_ARGS__)
   while (*c == ' ' || *c == '\t') c++;
   size_t n = strlen(c);
   while (n > 0 && (c[n - 1] == ' ' || c[n - 1] == '\t')) c[--n] = 0;
   if (n == 0) return;
 
   if (!strcasecmp(c, "PING")) {
-    emitir("PONG");
+    RESP("PONG");
   } else if (!strcasecmp(c, "STATUS")) {
     enviarYa = true;
   } else if (!strncasecmp(c, "START:", 6)) {
     const char* err = ctl.iniciar((uint32_t)atoi(c + 6), millis());
-    if (err) emitirf("ERR,%s", err);
-    else emitir("OK,START");
+    if (err) RESP("ERR,%s", err);
+    else RESP("OK,START");
   } else if (!strcasecmp(c, "CONTINUE")) {
     const char* err = ctl.continuar(millis());
-    if (err) emitirf("ERR,%s", err);
-    else emitir("OK,CONTINUE");
+    if (err) RESP("ERR,%s", err);
+    else RESP("OK,CONTINUE");
   } else if (!strcasecmp(c, "STOP")) {
     ctl.detener();
-    emitir("OK,STOP");
+    RESP("OK,STOP");
   } else if (!strncasecmp(c, "BASE:", 5)) {
     const char* v = c + 5;
     while (*v == ' ') v++;
@@ -298,29 +386,41 @@ void procesarComando(char* c) {
         recalibrar = true;
       }
     }
-    emitir("OK,BASE");
+    RESP("OK,BASE");
   } else if (!strncasecmp(c, "HORAS:", 6)) {
     ctl.focosS = strtoul(c + 6, NULL, 10);
     guardarHoras();
-    emitir("OK,HORAS");
+    RESP("OK,HORAS");
   } else if (!strncasecmp(c, "NEXT:", 5)) {
     proximoMantS = strtoul(c + 5, NULL, 10);
     prefs.putUInt("next", proximoMantS);
-    emitir("OK,NEXT");
+    RESP("OK,NEXT");
   } else if (!strncasecmp(c, "ALERT:", 6)) {
     alertaPC = (atoi(c + 6) == 1);
-    emitir("OK,ALERT");
+    RESP("OK,ALERT");
+  } else if (!strcasecmp(c, "MUTE")) {
+    if (alarma != AL_NINGUNA) silenciada = true;
+    RESP("OK,MUTE");
   } else {
-    emitir("ERR,CMD");
+    RESP("ERR,CMD");
   }
+#undef RESP
 }
+
+// Órdenes del Monitor Serie o de la PC: la respuesta sale por los dos
+void procesarYEmitir(char* c) {
+  char out[64];
+  procesarComando(c, out, sizeof(out));
+  if (out[0]) emitir(out);
+}
+
 
 void alimentar(Linea &L, char c) {
   if (c == '\n' || c == '\r') {
     if (L.n > 0) {
       L.b[L.n] = 0;
       L.n = 0;
-      procesarComando(L.b);
+      procesarYEmitir(L.b);
     }
   } else if (L.n < sizeof(L.b) - 1) {
     L.b[L.n++] = c;
@@ -360,6 +460,111 @@ void atenderRed() {
 }
 
 // ---------------------------------------------------------------
+// PÁGINA WEB (celular / navegador). Corre en su propia tarea (núcleo 0) para que un cliente
+// lento nunca frene el loop de seguridad. No toca la lógica directamente:
+//   - las órdenes pasan por una cola y las ejecuta el loop;
+//   - el estado se lee de una copia que el loop actualiza en cada vuelta.
+struct OrdenWeb { char t[24]; };
+struct RespuestaWeb { char t[48]; };
+struct Instantanea {
+  uint8_t  e, p, a, s, mt;
+  uint32_t r, d, h, n;
+  float    t;
+};
+QueueHandle_t colaOrdenes = nullptr, colaRespuestas = nullptr;
+portMUX_TYPE muxWeb = portMUX_INITIALIZER_UNLOCKED;
+Instantanea foto = {};
+
+void actualizarFoto() {
+  Instantanea f;
+  f.e = (uint8_t)ctl.estado;
+  f.p = ctl.puertaAbierta ? 1 : 0;
+  f.a = alarma;
+  f.s = silenciada ? 1 : 0;
+  f.mt = (proximoMantS > 0 && ctl.focosS >= proximoMantS) || alertaPC ? 1 : 0;
+  f.r = ctl.restanteS;
+  f.d = ctl.totalS;
+  f.h = ctl.focosS;
+  f.n = avisosPuerta;
+  f.t = tempFiltrada;
+  portENTER_CRITICAL(&muxWeb);
+  foto = f;
+  portEXIT_CRITICAL(&muxWeb);
+}
+
+// Lo llama el loop: ejecuta las órdenes que llegaron por la web
+void atenderOrdenesWeb() {
+  OrdenWeb o;
+  while (colaOrdenes && xQueueReceive(colaOrdenes, &o, 0) == pdTRUE) {
+    RespuestaWeb r;
+    procesarComando(o.t, r.t, sizeof(r.t));
+    if (r.t[0]) Serial.println(r.t);
+    xQueueSend(colaRespuestas, &r, 0);
+  }
+}
+
+void webPagina() {
+  web.sendHeader("Cache-Control", "no-store");
+  web.send(200, "text/html; charset=utf-8", PAGINA_WEB);
+}
+
+void webEstado() {
+  Instantanea f;
+  portENTER_CRITICAL(&muxWeb);
+  f = foto;
+  portEXIT_CRITICAL(&muxWeb);
+  char b[200];
+  snprintf(b, sizeof(b),
+           "{\"e\":%u,\"p\":%u,\"r\":%lu,\"d\":%lu,\"m\":%lu,\"t\":%.1f,\"h\":%lu,\"a\":%u,\"s\":%u,\"mt\":%u,\"n\":%lu}",
+           f.e, f.p, (unsigned long)f.r, (unsigned long)f.d, (unsigned long)(f.d / 60), f.t,
+           (unsigned long)f.h, f.a, f.s, f.mt, (unsigned long)f.n);
+  web.sendHeader("Cache-Control", "no-store");
+  web.send(200, "application/json", b);
+}
+
+// Desde la web solo se permiten las órdenes de la pantalla principal
+bool ordenWebPermitida(const char* c) {
+  return !strncasecmp(c, "START:", 6) || !strcasecmp(c, "CONTINUE") || !strcasecmp(c, "STOP") || !strcasecmp(c, "MUTE");
+}
+
+void webOrden() {
+  String arg = web.arg("c");
+  OrdenWeb o;
+  snprintf(o.t, sizeof(o.t), "%s", arg.c_str());
+  if (!ordenWebPermitida(o.t)) {
+    web.send(400, "application/json", "{\"ok\":false,\"r\":\"ERR,CMD\"}");
+    return;
+  }
+  xQueueReset(colaRespuestas);
+  RespuestaWeb r;
+  bool hay = xQueueSend(colaOrdenes, &o, pdMS_TO_TICKS(200)) == pdTRUE &&
+             xQueueReceive(colaRespuestas, &r, pdMS_TO_TICKS(1500)) == pdTRUE;
+  char b[96];
+  if (!hay) snprintf(b, sizeof(b), "{\"ok\":false,\"r\":\"ERR,TIMEOUT\"}");
+  else snprintf(b, sizeof(b), "{\"ok\":%s,\"r\":\"%s\"}", strncmp(r.t, "OK", 2) == 0 ? "true" : "false", r.t);
+  web.send(200, "application/json", b);
+}
+
+void tareaWeb(void*) {
+  for (;;) {
+    web.handleClient();
+    vTaskDelay(pdMS_TO_TICKS(2));
+  }
+}
+
+void iniciarWeb() {
+  colaOrdenes = xQueueCreate(4, sizeof(OrdenWeb));
+  colaRespuestas = xQueueCreate(4, sizeof(RespuestaWeb));
+  actualizarFoto();
+  web.on("/", HTTP_GET, webPagina);
+  web.on("/api/estado", HTTP_GET, webEstado);
+  web.on("/api/cmd", HTTP_POST, webOrden);
+  web.onNotFound(webPagina);              // cualquier otra dirección muestra la página
+  web.begin();
+  xTaskCreatePinnedToCore(tareaWeb, "web", 8192, nullptr, 1, nullptr, 0);
+}
+
+// ---------------------------------------------------------------
 void setup() {
   // Lo primero: focos apagados (se fija el nivel ANTES y DESPUÉS de declarar el pin como salida)
   digitalWrite(RELE_PIN, NIVEL_OFF);
@@ -386,8 +591,9 @@ void setup() {
 
   // Zona WiFi propia del equipo
   WiFi.mode(WIFI_AP);
-  bool wifiOk = WiFi.softAP(WIFI_SSID, WIFI_PASS, WIFI_CANAL, 0, 2);
+  bool wifiOk = WiFi.softAP(WIFI_SSID, WIFI_PASS, WIFI_CANAL, 0, MAX_CLIENTES_WIFI);
   servidor.begin();
+  iniciarWeb();
   IPAddress ip = WiFi.softAPIP();
 
   if (wifiOk) {
@@ -415,7 +621,8 @@ void setup() {
   tLCD = millis();
 
   Serial.println("READY,ESP32-DESINF,3");
-  Serial.printf("WiFi %s  IP %d.%d.%d.%d  puerto %d\n", WIFI_SSID, ip[0], ip[1], ip[2], ip[3], TCP_PORT);
+  Serial.printf("WiFi %s  IP %d.%d.%d.%d  puerto %d  web http://%d.%d.%d.%d\n", WIFI_SSID, ip[0], ip[1], ip[2], ip[3],
+                TCP_PORT, ip[0], ip[1], ip[2], ip[3]);
 }
 
 void loop() {
@@ -425,9 +632,10 @@ void loop() {
   ctl.actualizar(ahora);
   aplicarRele();
 
-  // 2) Órdenes de la PC (WiFi) o del Monitor Serie
+  // 2) Órdenes de la PC (WiFi), del celular (web) o del Monitor Serie
   leerSerie();
   atenderRed();
+  atenderOrdenesWeb();
   aplicarRele();
 
   // 3) Avisos, memoria, pantalla y temperatura
@@ -436,4 +644,5 @@ void loop() {
   enviarEstadoSiToca();
   actualizarLCDSiToca();
   muestrear();
+  actualizarFoto();
 }

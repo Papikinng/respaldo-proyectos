@@ -22,7 +22,7 @@ import stubs_gui  # noqa: E402
 Msg, filedialog = stubs_gui.instalar()
 
 import app as appmod  # noqa: E402
-from link import E_CICLO, E_ESPERA, E_LISTO, E_PUERTA, WifiLink, parsear_linea  # noqa: E402
+from link import AL_CALOR, AL_NINGUNA, AL_SENSOR, E_ALARMA, E_CICLO, E_ESPERA, E_LISTO, E_PUERTA, WifiLink, parsear_linea  # noqa: E402
 
 fallos = []
 
@@ -72,7 +72,9 @@ class Sim:
 
 def main(ruta_sim):
     # ---------------------------------------------------------------- pruebas del protocolo
-    check(parsear_linea("S,1,0,540,600,10") == ("estado", {"estado": 1, "puerta": False, "restante": 540, "duracion": 600, "min": 10}), "parseo S")
+    check(parsear_linea("S,1,0,540,600,10") == ("estado", {"estado": 1, "puerta": False, "restante": 540, "duracion": 600, "min": 10, "alarma": 0, "silenciada": False}), "parseo S (firmware anterior)")
+    check(parsear_linea("S,4,0,540,600,10,1,1") == ("estado", {"estado": 4, "puerta": False, "restante": 540, "duracion": 600, "min": 10, "alarma": 1, "silenciada": True}), "parseo S con alarma")
+    check(parsear_linea("E,DOOR,431") == ("evento", {"tipo": "DOOR", "seg": 431}), "parseo E,DOOR")
     check(parsear_linea("D,23.0,28.0,3600,1")[1]["alerta"] is True, "parseo D")
     check(parsear_linea("E,DONE,600") == ("evento", {"tipo": "DONE", "seg": 600}), "parseo E")
     check(parsear_linea("ERR,DOOR") == ("err", "ERR,DOOR"), "parseo ERR")
@@ -97,6 +99,8 @@ def main(ruta_sim):
     a.db.set("esp_host", "127.0.0.1")
     a.db.set("esp_port", puerto)
     a.db.set("guardar_cada_s", 1)
+    avisos_puerta = []
+    a.sonido.puerta = lambda: avisos_puerta.append(time.time())
 
     def bombear(cond, timeout=12.0, que=""):
         fin = time.time() + timeout
@@ -144,7 +148,9 @@ def main(ruta_sim):
         check("PUERTA ABIERTA" in texto(a.lbl_banner) and "FOCOS APAGADOS" in texto(a.lbl_banner), "banner puerta abierta + focos apagados")
         check(texto(a.chip_puerta) == "ABIERTA" and texto(a.chip_focos) == "APAGADOS", "chips puerta/focos")
         check(a.btn_continuar.kw["state"] == "disabled", "con la puerta abierta no se puede continuar")
+        bombear(lambda: len(avisos_puerta) == 1, que="aviso sonoro de 2 s al abrir la puerta en pleno ciclo")
         check(a.ciclo_aperturas == 1, "apertura contada")
+        check(a.estado == E_PUERTA, "el aviso de puerta NO cierra el registro del ciclo")
         check("PUERTA ABIERTA" in sim.lcd(), "la LCD del equipo también avisa")
         rest_pausa = a.restante
         time.sleep(0.6)
@@ -202,6 +208,38 @@ def main(ruta_sim):
         check(a.estado == E_LISTO and not sim.rele(), "no arrancó")
         sim.cmd("door closed")
         bombear(lambda: not a.puerta_abierta, que="puerta cerrada")
+        check(len(avisos_puerta) == 1, "abrir la puerta SIN ciclo no hace sonar el aviso")
+
+        # 8b) sobrecalentamiento en reposo: alarma, no deja iniciar, se puede silenciar
+        sim.cmd("mv 600")
+        bombear(lambda: a.alarma == AL_CALOR, timeout=15, que="alarma de sobrecalentamiento")
+        check("SOBRECALENTAMIENTO" in texto(a.lbl_banner), "banner de sobrecalentamiento")
+        check(a.btn_ciclo[10].kw["state"] == "disabled", "con alarma no se puede iniciar")
+        check(a._silenciar_visible and a.sonido._alarma, "suena la alarma y aparece Silenciar")
+        a.silenciar_alarma()
+        bombear(lambda: a.silenciada, que="alarma silenciada (confirmada por el equipo)")
+        check(not a.sonido._alarma and not a._silenciar_visible, "silenciada: deja de sonar")
+        sim.cmd("mv 280")
+        bombear(lambda: a.alarma == AL_NINGUNA, timeout=15, que="alarma normalizada")
+        check(a.btn_ciclo[10].kw["state"] == "normal" and not a.silenciada, "normalizada: se puede iniciar de nuevo")
+
+        # 8c) sobrecalentamiento EN PLENO CICLO: apaga focos, pausa, no reanuda sola
+        a.iniciar_ciclo(5)
+        bombear(lambda: a.estado == E_CICLO, que="ciclo de 5 min")
+        sim.cmd("mv 600")
+        bombear(lambda: a.estado == E_ALARMA, timeout=15, que="pausa por alarma")
+        check(not sim.rele(), "sobrecalentamiento: focos APAGADOS")
+        check("FOCOS APAGADOS" in texto(a.lbl_banner) and a.btn_continuar.kw["state"] == "disabled", "banner de alarma y no deja continuar")
+        check("SOBRECALOR" in sim.lcd(), "la LCD del equipo avisa el sobrecalentamiento")
+        sim.cmd("mv 0")
+        bombear(lambda: a.alarma == AL_SENSOR, timeout=15, que="falla del sensor")
+        check("FALLA DEL SENSOR" in texto(a.lbl_banner) and not sim.rele(), "banner de falla del sensor")
+        sim.cmd("mv 280")
+        bombear(lambda: a.estado == E_ESPERA, timeout=15, que="alarma normalizada: espera decisión")
+        check(not sim.rele(), "al normalizarse NO se reanuda solo")
+        a.apagar_ciclo()
+        bombear(lambda: a.estado == E_LISTO, que="apagar tras la alarma")
+        bombear(lambda: ciclo_db()["resultado"] == "Detenido", que="ciclo con alarma registrado como detenido")
 
         # 9) pérdida de enlace en pleno ciclo: el equipo sigue, la app se reengancha sin duplicar el registro
         a.iniciar_ciclo(3)
@@ -272,7 +310,7 @@ def main(ruta_sim):
         # 15) la app cerrada no afecta al equipo: reabrir la base conserva todo
         db2 = appmod.Database(appmod.DB_REAL)
         res = [(f["minutos"], f["resultado"]) for f in reversed(db2.listar_ciclos())]
-        check(res == [(1, "Completado"), (2, "Detenido"), (3, "Detenido")], f"los ciclos siguen en la base de datos al reabrir: {res}")
+        check(res == [(1, "Completado"), (2, "Detenido"), (5, "Detenido"), (3, "Detenido")], f"los ciclos siguen en la base de datos al reabrir: {res}")
         db2.cerrar()
 
     finally:

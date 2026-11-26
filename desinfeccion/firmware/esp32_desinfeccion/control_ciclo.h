@@ -7,21 +7,24 @@
     E_CICLO   focos ENCENDIDOS, cuenta regresiva
     E_PUERTA  se abrió la puerta durante el ciclo: focos APAGADOS, tiempo en pausa
     E_ESPERA  puerta cerrada otra vez: focos apagados, espera "continuar" o "apagar"
+    E_ALARMA  sobrecalentamiento o fallo del sensor durante el ciclo: focos APAGADOS, tiempo en pausa
 
   Reglas de seguridad:
     - Los focos solo se encienden en E_CICLO y con la puerta cerrada.
     - Al abrirse la puerta los focos se apagan de inmediato (sin esperar a la PC).
     - Un ciclo pausado NUNCA se reanuda solo: hay que pulsar "continuar".
     - La puerta se considera abierta hasta que el sensor lleve estable 300 ms cerrado.
+    - Con una alarma activa (sobrecalentamiento o fallo del sensor) los focos no se encienden;
+      al terminar la alarma el ciclo queda en espera de "continuar", igual que con la puerta.
 */
 #pragma once
 #include <stdint.h>
 
-enum Estado : uint8_t { E_REPOSO = 0, E_CICLO, E_PUERTA, E_ESPERA };
+enum Estado : uint8_t { E_REPOSO = 0, E_CICLO, E_PUERTA, E_ESPERA, E_ALARMA };
 
 enum TipoEvento : uint8_t {
   EV_INICIO,          // a = segundos totales, b = número de ciclo
-  EV_PUERTA_ABIERTA,  // a = segundos restantes
+  EV_PUERTA_ABIERTA,  // a = segundos restantes, b = 1 si había un ciclo activo
   EV_PUERTA_CERRADA,
   EV_REANUDA,         // a = segundos restantes
   EV_FIN_COMPLETO,    // a = segundos totales, b = segundos reales con focos
@@ -42,6 +45,7 @@ class ControlCiclo {
 
   Estado   estado = E_REPOSO;
   bool     puertaAbierta = true;   // hasta leer el sensor se asume ABIERTA
+  bool     bloqueo = false;        // alarma activa: sobrecalentamiento o fallo del sensor
   uint32_t totalS = 0;             // duración del ciclo actual
   uint32_t restanteS = 0;          // segundos que faltan
   uint32_t realS = 0;              // segundos con focos encendidos en este ciclo
@@ -49,13 +53,17 @@ class ControlCiclo {
   uint32_t ciclos = 0;             // ciclos iniciados desde siempre
 
   // Única salida hacia el relé de los focos.
-  bool focosEncendidos() const { return estado == E_CICLO && !puertaAbierta; }
+  bool focosEncendidos() const { return estado == E_CICLO && !puertaAbierta && !bloqueo; }
+
+  // Ciclo en curso o en pausa (no en reposo).
+  bool cicloActivo() const { return estado != E_REPOSO; }
 
   // Devuelve nullptr si todo bien, o el motivo del rechazo.
   const char* iniciar(uint32_t minutos, uint32_t ahoraMs) {
     if (minutos < MIN_MINUTOS || minutos > MAX_MINUTOS) return "ARG";
     if (estado != E_REPOSO) return "BUSY";
     if (puertaAbierta) return "DOOR";
+    if (bloqueo) return "ALARM";
     totalS = minutos * 60UL;
     restanteS = totalS;
     realS = 0;
@@ -70,6 +78,7 @@ class ControlCiclo {
   const char* continuar(uint32_t ahoraMs) {
     if (estado != E_ESPERA) return "STATE";
     if (puertaAbierta) return "DOOR";
+    if (bloqueo) return "ALARM";
     estado = E_CICLO;
     tickMs_ = ahoraMs;
     poner(EV_REANUDA, restanteS, 0);
@@ -121,6 +130,17 @@ class ControlCiclo {
     }
   }
 
+  // Llamar en cada vuelta del loop: true mientras haya sobrecalentamiento o fallo del sensor.
+  void ponerBloqueo(bool b) {
+    if (b == bloqueo) return;
+    bloqueo = b;
+    if (b) {
+      if (estado == E_CICLO || estado == E_ESPERA) estado = E_ALARMA;
+    } else if (estado == E_ALARMA) {
+      estado = puertaAbierta ? E_PUERTA : E_ESPERA;   // NO reanuda: espera la orden
+    }
+  }
+
   bool sacarEvento(Evento &e) {
     if (cabeza_ == cola_) return false;
     e = cola__[cola_];
@@ -133,6 +153,7 @@ class ControlCiclo {
       case E_REPOSO: return "IDLE";
       case E_CICLO:  return "RUN";
       case E_PUERTA: return "DOOR";
+      case E_ALARMA: return "ALARM";
       default:       return "HOLD";
     }
   }
@@ -153,12 +174,13 @@ class ControlCiclo {
   }
 
   void alAbrir() {
-    if (estado == E_CICLO || estado == E_ESPERA) estado = E_PUERTA;
-    poner(EV_PUERTA_ABIERTA, restanteS, 0);
+    bool activo = cicloActivo();
+    if (estado == E_CICLO || estado == E_ESPERA || estado == E_ALARMA) estado = E_PUERTA;
+    poner(EV_PUERTA_ABIERTA, restanteS, activo ? 1 : 0);
   }
 
   void alCerrar() {
-    if (estado == E_PUERTA) estado = E_ESPERA;   // NO reanuda: espera la orden
+    if (estado == E_PUERTA) estado = bloqueo ? E_ALARMA : E_ESPERA;   // NO reanuda: espera la orden
     poner(EV_PUERTA_CERRADA, 0, 0);
   }
 

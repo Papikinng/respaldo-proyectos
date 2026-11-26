@@ -118,3 +118,40 @@ struct WiFiClass {
   IPAddress softAPIP() { IPAddress a; a.o[0] = 192; a.o[1] = 168; a.o[2] = 4; a.o[3] = 1; return a; }
 };
 inline WiFiClass WiFi;
+
+// ---- FreeRTOS falso (colas sin hilos; las pruebas llaman a la web en el mismo hilo) ----
+#include <deque>
+#include <vector>
+#include <functional>
+typedef int BaseType_t;
+typedef uint32_t TickType_t;
+#define pdTRUE 1
+#define pdFALSE 0
+#define pdMS_TO_TICKS(ms) ((TickType_t)(ms))
+#define PROGMEM
+struct MockCola { size_t tam; size_t cap; std::deque<std::vector<char>> d; };
+typedef MockCola* QueueHandle_t;
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
+inline void portENTER_CRITICAL(portMUX_TYPE*) {}
+inline void portEXIT_CRITICAL(portMUX_TYPE*) {}
+inline void vTaskDelay(TickType_t) {}
+// Se llama cuando alguien espera en una cola vacía (simula que el loop corre mientras tanto)
+inline std::function<void()> mock_al_esperar;
+inline QueueHandle_t xQueueCreate(size_t cap, size_t tam) { return new MockCola{tam, cap, {}}; }
+inline BaseType_t xQueueSend(QueueHandle_t q, const void* item, TickType_t) {
+  if (q->d.size() >= q->cap) return pdFALSE;
+  const char* c = (const char*)item;
+  q->d.emplace_back(c, c + q->tam);
+  return pdTRUE;
+}
+inline BaseType_t xQueueReceive(QueueHandle_t q, void* item, TickType_t espera) {
+  if (q->d.empty() && espera > 0 && mock_al_esperar) mock_al_esperar();
+  if (q->d.empty()) return pdFALSE;
+  memcpy(item, q->d.front().data(), q->tam);
+  q->d.pop_front();
+  return pdTRUE;
+}
+inline void xQueueReset(QueueHandle_t q) { q->d.clear(); }
+inline int mock_tareas = 0;
+inline BaseType_t xTaskCreatePinnedToCore(void (*)(void*), const char*, uint32_t, void*, int, void*, int) { mock_tareas++; return pdTRUE; }
