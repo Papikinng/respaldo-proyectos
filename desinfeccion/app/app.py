@@ -1506,7 +1506,14 @@ class App(ctk.CTk):
         # Base de datos
         cada = max(1, self.db.get("guardar_cada_s", int))
         if (ahora - self._ultimo_guardado).total_seconds() >= cada:
-            self.db.insertar_lectura(d["temp"], d["real"], horas)
+            self.db.insertar_lectura(
+                d["temp"],
+                d["real"],
+                horas,
+                estado=self.estado,
+                puerta=self.puerta_abierta,
+                alarma=self.alarma,
+            )
             self.db.guardar_horas_s(seg)
             self._ultimo_guardado = ahora
 
@@ -1632,8 +1639,15 @@ class App(ctk.CTk):
             initialfile=f"lecturas_{datetime.now():%Y%m%d_%H%M}.csv",
         )
         if ruta:
-            self.db.exportar_csv(ruta)
-            self._msg(f"Exportado: {ruta}", "ok")
+            try:
+                n = self.db.exportar_csv(ruta)
+            except PermissionError:
+                messagebox.showerror(
+                    "Exportar CSV",
+                    "No se pudo guardar el archivo.\nSi está abierto en Excel, ciérralo e inténtalo de nuevo.",
+                )
+                return
+            self._msg(f"Exportadas {n:,} lecturas: {ruta}".replace(",", "."), "ok")
 
     def restaurar_horas(self):
         if not self.link:

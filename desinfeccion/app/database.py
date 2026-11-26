@@ -24,6 +24,53 @@ DEFAULTS = {
 }
 
 
+# ---------------- exportación CSV ----------------
+CABECERA_CSV = [
+    "Fecha",
+    "Hora",
+    "Temperatura (°C)",
+    "Temperatura sin calibrar (°C)",
+    "Uso de focos (horas)",
+    "Estado del equipo",
+    "Focos",
+    "Puerta",
+    "Alarma",
+]
+ESTADOS_CSV = {
+    0: "Listo (sin ciclo)",
+    1: "Ciclo en curso",
+    2: "Ciclo en pausa: puerta abierta",
+    3: "Ciclo en pausa: esperando decisión",
+    4: "Ciclo en pausa: alarma",
+}
+ALARMAS_CSV = {0: "Ninguna", 1: "Sobrecalentamiento", 2: "Falla del sensor"}
+
+
+def _num(valor, decimales):
+    """Número con coma decimal (como lo espera Excel en español); vacío si no hay dato."""
+    if valor is None:
+        return ""
+    return f"{valor:.{decimales}f}".replace(".", ",")
+
+
+def fila_csv(f):
+    """Convierte una fila de 'lecturas' en una fila legible del CSV."""
+    ts = datetime.strptime(f["ts"], FMT)
+    estado, puerta, alarma = f["estado"], f["puerta"], f["alarma"]
+    sin_dato = estado is None   # lecturas guardadas antes de registrar el estado
+    return [
+        ts.strftime("%d/%m/%Y"),
+        ts.strftime("%H:%M:%S"),
+        _num(f["temp"], 1),
+        _num(f["temp_real"], 1),
+        _num(f["horas"], 2),
+        "" if sin_dato else ESTADOS_CSV.get(estado, f"Desconocido ({estado})"),
+        "" if sin_dato else ("Encendidos" if estado == 1 and not puerta and not alarma else "Apagados"),
+        "" if puerta is None else ("Abierta" if puerta else "Cerrada"),
+        "" if alarma is None else ALARMAS_CSV.get(alarma, f"Desconocida ({alarma})"),
+    ]
+
+
 USUARIO_DEFECTO = "admin"
 CLAVE_DEFECTO = "1234"
 
@@ -82,6 +129,12 @@ class Database:
             """
         )
         ahora = datetime.now().strftime(FMT)
+
+        # Migración: estado del equipo en cada lectura (las lecturas antiguas quedan sin estado)
+        columnas = {f["name"] for f in c.execute("PRAGMA table_info(lecturas)")}
+        for col in ("estado", "puerta", "alarma"):
+            if col not in columnas:
+                c.execute(f"ALTER TABLE lecturas ADD COLUMN {col} INTEGER")
 
         # Migración: antes las horas contaban el tiempo con el equipo energizado; ahora cuentan
         # solo el tiempo con los focos encendidos. Se reinicia el contador una única vez.
@@ -171,10 +224,19 @@ class Database:
         return self.get("horas_totales_s", float) / 3600.0
 
     # ---------------- lecturas ----------------
-    def insertar_lectura(self, temp, real, horas):
+    def insertar_lectura(self, temp, real, horas, estado=None, puerta=None, alarma=None):
+        """Guarda una lectura. estado: 0 listo, 1 ciclo, 2 puerta abierta, 3 en espera, 4 alarma."""
         self.con.execute(
-            "INSERT INTO lecturas(ts, temp, temp_real, horas) VALUES (?, ?, ?, ?)",
-            (datetime.now().strftime(FMT), temp, real, horas),
+            "INSERT INTO lecturas(ts, temp, temp_real, horas, estado, puerta, alarma) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                datetime.now().strftime(FMT),
+                temp,
+                real,
+                horas,
+                estado,
+                None if puerta is None else int(bool(puerta)),
+                alarma,
+            ),
         )
         self.con.commit()
 
@@ -204,11 +266,18 @@ class Database:
         return cur.rowcount
 
     def exportar_csv(self, ruta):
+        """Exporta las lecturas en un formato que Excel en español abre bien:
+        separador ';', coma decimal, fecha y hora en columnas separadas y textos claros."""
+        n = 0
         with open(ruta, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f, delimiter=";")
-            w.writerow(["fecha_hora", "temperatura_C", "temperatura_real_C", "horas_equipo"])
-            for fila in self.con.execute("SELECT ts, temp, temp_real, horas FROM lecturas ORDER BY id"):
-                w.writerow([fila["ts"], fila["temp"], fila["temp_real"], fila["horas"]])
+            w.writerow(CABECERA_CSV)
+            for fila in self.con.execute(
+                "SELECT ts, temp, temp_real, horas, estado, puerta, alarma FROM lecturas ORDER BY id"
+            ):
+                w.writerow(fila_csv(fila))
+                n += 1
+        return n
 
     # ---------------- mantenimiento ----------------
     def registrar_mantenimiento(self, horas_equipo, tipo, notas):

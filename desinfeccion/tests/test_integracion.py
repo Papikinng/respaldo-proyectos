@@ -303,6 +303,14 @@ def main(ruta_sim):
         appmod.filedialog = filedialog
         a.exportar_csv()
         check(os.path.exists(destino) and open(destino, encoding="utf-8-sig").read().count("\n") > 1, "exportación a CSV")
+        import csv as _csv
+        filas = list(_csv.reader(open(destino, encoding="utf-8-sig", newline=""), delimiter=";"))
+        check(filas[0][:3] == ["Fecha", "Hora", "Temperatura (°C)"], "CSV: fecha y hora en columnas separadas")
+        f1 = filas[-1]
+        check(len(f1[0]) == 10 and f1[0][2] == "/" and len(f1[1]) == 8 and f1[1][2] == ":", "CSV: fecha DD/MM/AAAA y hora HH:MM:SS")
+        check("," in f1[2] and "." not in f1[2], "CSV: coma decimal en la temperatura")
+        check(f1[5] in ("Listo (sin ciclo)",) and f1[6] == "Apagados" and f1[7] in ("Abierta", "Cerrada") and f1[8] == "Ninguna", "CSV: estado, focos, puerta y alarma en texto")
+        check(any(r[5] == "Ciclo en curso" and r[6] == "Encendidos" for r in filas[1:]), "CSV: lecturas durante un ciclo marcan focos encendidos")
         check(a.db.total_lecturas() > 0, "lecturas de temperatura guardadas")
         check(not sim.rele(), "focos apagados al final")
         a._cerrar()
