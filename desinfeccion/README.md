@@ -31,9 +31,30 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 - **Focos:** GPIO 32 en **HIGH** enciende el LED del MOC3021, que dispara el BTA12-600B. Circuito de potencia en serie: A1 → focos (bornera 2) → 220 V (bornera 3) → microswitch de seguridad (bornera 4) → A2. En el `.ino`: `RELE_ACTIVO_EN HIGH`.
 - **Puerta:** microswitch presionado (puerta cerrada) = GPIO 33 en **HIGH**. La resistencia de 10 kΩ a GND es obligatoria: sin ella el pin queda "al aire" con la puerta abierta. Si un cable se corta, el pin queda en LOW = "puerta abierta" y los focos no encienden (falla segura). Usa **3.3 V, nunca 5 V**: los GPIO del ESP32 no aguantan 5 V. En el `.ino`: `PUERTA_CERRADA_EN HIGH`.
 - **Doble protección:** el microswitch 1 avisa al ESP32; el microswitch 2 corta físicamente los 220 V de los focos al abrir la puerta, aunque el ESP32 falle.
-- **Alimentación:** el WiFi y el LCD consumen picos. Usa una fuente de 5 V de al menos 1 A.
+- **Microswitch (final de carrera):** usa los terminales **COM** y **NO** (normalmente abierto): conduce solo cuando la puerta lo presiona. Igual para el microswitch de 220 V.
+- **Alimentación:** desde la salida del **L7805** de la fuente del proyecto (`../fuente-alimentacion`): 7805 OUT → **VIN**, GND → **GND**. El 7805 necesita **disipador** (~2.5 W) y un electrolítico de **220–470 µF / 16 V** cerca de VIN para los picos del WiFi. No dejes conectados a la vez el USB y el 7805 al cargar código.
+- **¿Tiene que estar siempre conectado?** El ESP32 debe estar alimentado para usar el equipo; la PC no. Sin PC ni celular queda en reposo seguro, pero no hay forma de iniciar un ciclo (no hay botón físico; GPIO 35 queda libre para agregarlo). Un ciclo en curso sigue aunque se apague la PC. El historial y el CSV solo se guardan con la app de la PC abierta.
+
+### Pines por marca de la placa (ESP32 DevKit 30 pines)
+
+| Marca | Conecta a |
+|---|---|
+| D25 | SDA de la LCD |
+| D26 | SCL de la LCD |
+| D32 | bornera → 150 Ω → pata 1 del MOC3021 (pata 2 a GND) |
+| D33 | microswitch 1 (COM/NO) + 10 kΩ a GND |
+| D34 | OUT del LM35 |
+| 3V3 | otra pata del microswitch 1 |
+| VIN | 5 V del L7805, VCC de la LCD y +Vs del LM35 |
+| GND | GND común: fuente, LCD, LM35, MOC3021 y la resistencia de 10 kΩ |
+
+Potencia: MOC pata 6 → 330–360 Ω → A2 · MOC pata 4 → G · A1 → focos (bornera 2) → 220 V (bornera 3) → microswitch 2 (bornera 4) → A2. Snubber recomendado en paralelo con el triac (A1–A2): 39–100 Ω + 10–47 nF X2 275 V AC.
 
 > **SEGURIDAD:** los focos UV-C dañan ojos y piel. El ESP32 apaga los focos al abrir la puerta, pero la protección principal debe ser además un **interruptor de seguridad de puerta en serie con la alimentación de los focos** (corta la energía físicamente, sin depender del software). El triac y el microswitch de 220 V deben estar dimensionados para la corriente y el voltaje de los focos; deja la parte de red eléctrica a una persona calificada.
+
+## Exportar lecturas (CSV)
+
+Opciones avanzadas > Ajustes > **Exportar lecturas a CSV**. Se abre en Excel con columnas: Fecha (DD/MM/AAAA), Hora, Temperatura, Temperatura sin calibrar, Uso de focos (h), Estado del equipo, Focos, Puerta y Alarma; coma decimal y separador `;`. Las lecturas anteriores al 26/11/2026 no tienen las columnas de estado.
 
 ## Desde el celular (o cualquier navegador)
 
