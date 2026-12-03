@@ -33,7 +33,7 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 - **Puerta:** microswitch presionado (puerta cerrada) = GPIO 33 en **HIGH**. La resistencia de 10 kΩ a GND es obligatoria: sin ella el pin queda "al aire" con la puerta abierta. Si un cable se corta, el pin queda en LOW = "puerta abierta" y los focos no encienden (falla segura). Usa **3.3 V, nunca 5 V**: los GPIO del ESP32 no aguantan 5 V. En el `.ino`: `PUERTA_CERRADA_EN HIGH`.
 - **Doble protección:** el microswitch 1 avisa al ESP32; el microswitch 2 corta físicamente los 220 V de los focos al abrir la puerta, aunque el ESP32 falle.
 - **Microswitch (final de carrera):** usa los terminales **COM** y **NO** (normalmente abierto): conduce solo cuando la puerta lo presiona. Igual para el microswitch de 220 V.
-- **Alimentación:** desde la salida del **L7805** de la fuente del proyecto (`../fuente-alimentacion`): 7805 OUT → **VIN**, GND → **GND**. El 7805 necesita **disipador** (~2.5 W) y un electrolítico de **220–470 µF / 16 V** cerca de VIN para los picos del WiFi. No dejes conectados a la vez el USB y el 7805 al cargar código.
+- **Alimentación:** el ESP32 se alimenta **por USB desde la computadora**. Del pin **VIN** (≈4.7 V con USB) salen los 5 V para la LCD y el LM35. El **GND del ESP32 se une al GND de la fuente** de 12 V (necesario para el 2N2222A del ventilador). **No conectes el L7805 a VIN** mientras se use el USB. La PC debe estar encendida y sin suspender el USB; si corta la energía, el ESP32 se reinicia con los focos apagados.
 - **¿Tiene que estar siempre conectado?** El ESP32 debe estar alimentado para usar el equipo; la PC no. Sin PC ni celular queda en reposo seguro, pero no hay forma de iniciar un ciclo (no hay botón físico; GPIO 35 queda libre para agregarlo). Un ciclo en curso sigue aunque se apague la PC. El historial y el CSV solo se guardan con la app de la PC abierta.
 
 ### Pines por marca de la placa (ESP32 DevKit 30 pines)
@@ -47,7 +47,7 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 | D34 | OUT del LM35 |
 | D27 | 330 Ω → base del 2N2222A (ventilador de 12 V) |
 | 3V3 | otra pata del microswitch 1 |
-| VIN | 5 V del L7805, VCC de la LCD y +Vs del LM35 |
+| VIN | ≈5 V del USB: VCC de la LCD y +Vs del LM35 |
 | GND | GND común: fuente, LCD, LM35, MOC3021 y la resistencia de 10 kΩ |
 
 Potencia: MOC pata 6 → 330–360 Ω → A2 · MOC pata 4 → G · A1 → focos (bornera 2) → 220 V (bornera 3) → microswitch 2 (bornera 4) → A2. Snubber recomendado en paralelo con el triac (A1–A2): 39–100 Ω + 10–47 nF X2 275 V AC.

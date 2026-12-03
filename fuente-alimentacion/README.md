@@ -26,7 +26,7 @@ Diseño en Proteus (ISIS para el esquemático, ARES para el PCB). Estado al 26/1
 ## 3. Carga y medición
 
 - Carga: 1 ventilador DC de 12 V (~0.15–0.25 A) + electrónica de control de 5 V.
-- **La salida de 5 V alimenta el ESP32 del equipo de desinfección** (`../desinfeccion`) por su pin VIN: ~150–250 mA promedio, picos de ~500 mA con WiFi → el 7805 disipa ~2.5 W: **lleva disipador**. Agregar 220–470 µF / 16 V a la salida (junto a C5) para los picos.
+- El ESP32 del equipo de desinfección se alimenta **por USB desde la PC**, no desde el 7805. La salida de **12 V** alimenta el ventilador (controlado por el 2N2222A). El **GND de la fuente se une al GND del ESP32**.
 - Multímetro **UNI-T UT39C+** (negra en COM, roja en V Ω µA mA °C).
 
 ## 4. Observaciones del diseño (revisar antes de soldar)
