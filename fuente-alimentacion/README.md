@@ -6,6 +6,8 @@ Diseño en Proteus (ISIS para el esquemático, ARES para el PCB). Estado al 26/1
 
 ## 1. Arquitectura y componentes
 
+**Encendido:** switch on/off en la entrada de 220 V, antes del fusible del primario (apaga todo el equipo).
+
 **Entrada AC:** transformador de 220 V AC a 12 V AC, 50 Hz (secundario de 2 cables, sin tap central) a la bornera **J1** (TBLOCK-M2).
 
 **Rectificación:** puente **BR1** KBU1010 (huella KBU4A). Pines centrales (~) = 12 V AC; (+) = ~15.5 V DC; (−) = GND común.

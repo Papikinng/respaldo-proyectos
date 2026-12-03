@@ -19,7 +19,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 from database import FMT, Database
-from link import ACTIVOS, AL_CALOR, AL_NINGUNA, AL_SENSOR, E_ALARMA, E_CICLO, E_ESPERA, E_LISTO, E_PUERTA, WIFI_SSID, WifiLink
+from link import ACTIVOS, AL_CALOR, AL_NINGUNA, AL_SENSOR, E_ALARMA, E_CICLO, E_ESPERA, E_LISTO, E_PUERTA, WIFI_SSID, crear_enlace, es_ip
 
 # La base de datos queda junto a app.py, sin importar desde qué carpeta se ejecute
 DB_REAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "equipo.db")
@@ -458,7 +458,7 @@ class App(ctk.CTk):
         ctk.CTkLabel(tit, text="Equipo de desinfección", font=fuente(17, "bold"), text_color=C["text"]).pack(
             anchor="w", pady=(12, 0)
         )
-        ctk.CTkLabel(tit, text=f"Control por WiFi · red {WIFI_SSID}", font=fuente(11), text_color=C["muted"]).pack(
+        ctk.CTkLabel(tit, text=f"PC por cable USB · celular por WiFi «{WIFI_SSID}»", font=fuente(11), text_color=C["muted"]).pack(
             anchor="w"
         )
 
@@ -765,7 +765,10 @@ class App(ctk.CTk):
         # Banner
         if not conectado:
             if self.link:
-                sub = f"Conecta la PC a la red WiFi «{WIFI_SSID}». Se enlazará sola en unos segundos."
+                if es_ip(self.db.get("esp_host")):
+                    sub = f"Conecta la PC a la red WiFi «{WIFI_SSID}». Se enlazará sola en unos segundos."
+                else:
+                    sub = "Conecta el ESP32 a la PC con el cable USB. Se enlazará solo en unos segundos."
             else:
                 sub = "Pulsa Conectar (arriba a la derecha) para controlar los ciclos."
             self._set_banner("off", "SIN CONEXIÓN CON EL EQUIPO", sub)
@@ -1133,7 +1136,7 @@ class App(ctk.CTk):
         fila(c1, "intervalo_meses", "o cada (meses)")
         fila(c1, "fecha_ref", "Fecha puesta en servicio / último mant.", 130)
         fila(c1, "horas_ref", "Horas de focos en esa fecha")
-        fila(c1, "esp_host", "IP del ESP32 (red WiFi del equipo)")
+        fila(c1, "esp_host", "Conexión: USB, puerto (COM5) o IP del ESP32")
         fila(c1, "temp_base", "Temperatura base (°C)")
         f = ctk.CTkFrame(c1, fg_color="transparent")
         f.pack(fill="x", padx=20, pady=5)
@@ -1310,7 +1313,7 @@ class App(ctk.CTk):
         self.enlace_ok = False
         self._handshake_hecho = False
         self._alerta_enviada = None
-        self.link = WifiLink(host, puerto)
+        self.link = crear_enlace(host, puerto)
         self.link.start()
         self._t_ultimo_dato = time.time()
         self._aviso_sin_datos = False
@@ -1599,8 +1602,8 @@ class App(ctk.CTk):
             if ih <= 0 or im <= 0 or cada <= 0 or href < 0:
                 raise ValueError("Los valores deben ser positivos.")
             host = self.ent["esp_host"].get().strip()
-            if not re.fullmatch(r"[A-Za-z0-9.\-]+", host):
-                raise ValueError("La IP del ESP32 no es válida (ej. 192.168.4.1).")
+            if not re.fullmatch(r"[A-Za-z0-9.\-/_]+", host):
+                raise ValueError("La conexión no es válida: escribe USB, el puerto (ej. COM5) o la IP (ej. 192.168.4.1).")
         except ValueError as e:
             messagebox.showerror(
                 "Revisa los datos",
@@ -1620,7 +1623,7 @@ class App(ctk.CTk):
         self._enviar_config()
         self._refrescar_vista()
         if host != host_anterior and self.link:
-            self._msg("Ajustes guardados. Desconecta y vuelve a conectar para usar la nueva IP.", "warn")
+            self._msg("Ajustes guardados. Desconecta y vuelve a conectar para usar la nueva conexión.", "warn")
         else:
             self._msg("Ajustes guardados.", "ok")
 

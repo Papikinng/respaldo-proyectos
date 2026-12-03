@@ -1,10 +1,14 @@
-"""Enlace WiFi (TCP) con el ESP32 del equipo de desinfección.
+"""Enlace con el ESP32 del equipo de desinfección: por cable USB (serial) o por WiFi (TCP).
 
-El ESP32 crea su propia red WiFi; la PC se conecta a ella y este módulo abre un
-socket TCP a 192.168.4.1:5000. Se reconecta solo si se pierde el enlace.
+- USB (serial, recomendado): el mismo cable USB-C que alimenta el ESP32. El chip USB-serie de la
+  placa (CP2102 / CH340) aparece en la PC como un puerto COM. 115200 baudios.
+- WiFi (TCP): la PC se conecta a la red del ESP32 y abre un socket a 192.168.4.1:5000.
+
+Los dos hablan el mismo protocolo de líneas de texto y se reconectan solos si se pierde el enlace.
 """
 
 import queue
+import re
 import socket
 import threading
 import time
@@ -12,6 +16,10 @@ import time
 WIFI_SSID = "DESINFECCION-ESP32"   # debe coincidir con WIFI_SSID del firmware
 HOST_DEFECTO = "192.168.4.1"
 PUERTO_DEFECTO = 5000
+BAUDIOS = 115200
+
+# Chips USB-serie de las placas ESP32 (VID USB): Silicon Labs CP210x, WCH CH340/CH9102, FTDI, Espressif
+VID_ESP32 = (0x10C4, 0x1A86, 0x0403, 0x303A)
 
 # Estados del equipo (los mismos que el firmware)
 E_LISTO, E_CICLO, E_PUERTA, E_ESPERA, E_ALARMA = 0, 1, 2, 3, 4
@@ -189,6 +197,175 @@ class WifiLink:
                     pass
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2.0)
+
+
+class SerialLink:
+    """Igual que WifiLink, pero por el cable USB (puerto serie). Misma cola de eventos y misma API.
+
+    `destino`: "USB" (busca solo el puerto del ESP32) o el nombre del puerto ("COM5", "/dev/ttyUSB0").
+    """
+
+    def __init__(self, destino="USB", baudios=BAUDIOS):
+        self.destino = destino.strip() or "USB"
+        self.baudios = int(baudios)
+        self.events = queue.Queue()
+        self._ser = None
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = None
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _elegir_puerto(self):
+        if not es_auto(self.destino):
+            return self.destino
+        candidatos = puertos_esp32()
+        return candidatos[0] if candidatos else None
+
+    def _abrir(self, puerto):
+        import serial
+        ser = serial.Serial()
+        ser.port = puerto
+        ser.baudrate = self.baudios
+        ser.timeout = 0.5
+        ser.write_timeout = 1.0
+        # DTR/RTS en falso ANTES de abrir: en las placas ESP32 esas líneas manejan EN/BOOT
+        # y abrir el puerto con ellas activas reinicia el ESP32 (cortaría un ciclo en curso).
+        ser.dtr = False
+        ser.rts = False
+        ser.open()
+        return ser
+
+    def _run(self):
+        try:
+            import serial  # noqa: F401
+        except ImportError:
+            self.events.put(("perdido", "Falta la librería pyserial: ejecuta iniciar.py o "
+                                        "python -m pip install -r requirements.txt"))
+            return
+        avisado = False
+        while not self._stop.is_set():
+            puerto = self._elegir_puerto()
+            if puerto is None:
+                if not avisado:
+                    self.events.put(("perdido", "No se encuentra el ESP32 por USB. Revisa el cable "
+                                                "(debe ser de datos, no solo de carga) y el driver CP210x/CH340."))
+                    avisado = True
+                self._stop.wait(REINTENTO_S)
+                continue
+            if not avisado:
+                self.events.put(("status", f"Conectando por USB ({puerto})…"))
+            try:
+                ser = self._abrir(puerto)
+            except Exception as e:   # SerialException, OSError, PermissionError (puerto ocupado)
+                if not avisado:
+                    self.events.put(("perdido", f"No se pudo abrir {puerto}: {_motivo(e)}. "
+                                                "Cierra el Monitor Serie de Arduino si está abierto."))
+                    avisado = True
+                self._stop.wait(REINTENTO_S)
+                continue
+            with self._lock:
+                self._ser = ser
+            avisado = False
+            self.events.put(("enlace", f"USB ({puerto})"))
+            motivo = self._leer(ser)
+            with self._lock:
+                self._ser = None
+            try:
+                ser.close()
+            except Exception:
+                pass
+            if self._stop.is_set():
+                break
+            self.events.put(("perdido", motivo))
+            avisado = True
+            self._stop.wait(REINTENTO_S)
+
+    def _leer(self, ser):
+        buf = b""
+        ultimo_rx = time.time()
+        ultimo_ping = 0.0
+        while not self._stop.is_set():
+            ahora = time.time()
+            if ahora - ultimo_ping >= PING_CADA_S:
+                ultimo_ping = ahora
+                try:
+                    with self._lock:
+                        ser.write(b"PING\n")
+                except Exception as e:
+                    return f"Se perdió el enlace USB: {_motivo(e)}"
+            try:
+                datos = ser.read(ser.in_waiting or 1)
+            except Exception as e:
+                return f"Se desconectó el cable USB: {_motivo(e)}"
+            if not datos:
+                if time.time() - ultimo_rx > SIN_DATOS_S:
+                    return "El equipo dejó de responder por USB."
+                continue
+            ultimo_rx = time.time()
+            buf += datos
+            while b"\n" in buf:
+                linea, buf = buf.split(b"\n", 1)
+                ev = parsear_linea(linea.decode("utf-8", errors="ignore"))
+                if ev:
+                    self.events.put(ev)
+            if len(buf) > 4096:      # basura sin saltos de línea (arranque del ESP32): se descarta
+                buf = b""
+        return "Cerrado."
+
+    def send(self, cmd):
+        with self._lock:
+            ser = self._ser
+            if ser is None:
+                return False
+            try:
+                ser.write((cmd.strip() + "\n").encode("ascii", errors="ignore"))
+                return True
+            except Exception:
+                return False
+
+    def stop(self):
+        self._stop.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=2.0)
+        with self._lock:
+            if self._ser:
+                try:
+                    self._ser.close()
+                except Exception:
+                    pass
+
+
+def es_auto(destino):
+    return destino.strip().upper() in ("", "USB", "AUTO")
+
+
+def es_ip(destino):
+    """True si el destino es una dirección de red (IP o nombre con punto), no un puerto serie."""
+    d = destino.strip()
+    return bool(re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", d)) or ("." in d and not d.startswith("/"))
+
+
+def puertos_esp32():
+    """Puertos serie que parecen un ESP32 (por el chip USB de la placa); si no hay, todos los USB."""
+    try:
+        from serial.tools import list_ports
+    except ImportError:
+        return []
+    todos = list(list_ports.comports())
+    esp = [p.device for p in todos if p.vid in VID_ESP32]
+    if esp:
+        return esp
+    return [p.device for p in todos if p.vid is not None]
+
+
+def crear_enlace(destino, puerto_tcp=PUERTO_DEFECTO):
+    """USB / COMx / /dev/tty… → SerialLink;  192.168.4.1 → WifiLink."""
+    if es_ip(destino):
+        return WifiLink(destino.strip(), puerto_tcp)
+    return SerialLink(destino)
 
 
 def _motivo(e):
