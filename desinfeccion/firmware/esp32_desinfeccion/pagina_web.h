@@ -66,6 +66,7 @@ button:disabled{opacity:.45;cursor:default}
   <div class="fila">Puerta<span id="cPuerta" class="chip">--</span></div>
   <div class="fila">Focos<span id="cFocos" class="chip">--</span></div>
   <div class="fila">Mantenimiento<span id="cMant" class="chip">--</span></div>
+  <div class="fila">Ventilador<span id="cVent" class="chip">--</span></div>
   <div class="fila">Temperatura<span id="temp" class="temp">-- °C</span></div>
  </div>
 </div>
@@ -112,8 +113,9 @@ function pintar(){
  if(ok){chip($("cPuerta"),p?"ABIERTA":"CERRADA",C(p?"bad":"ok"),C("dark"));
   chip($("cFocos"),e===1?"ENCENDIDOS":"APAGADOS",e===1?C("warn"):"",e===1?C("dark"):"");
   chip($("cMant"),S.mt?"VENCIDO":"AL DÍA",C(S.mt?"bad":"ok"),C("dark"));
+  chip($("cVent"),S.v?S.v+" %":"APAGADO",S.v?C(S.v>=100?"warn":"ac"):"",S.v?C("dark"):"");
   $("temp").textContent=S.a===2?"FALLA":S.t.toFixed(1)+" °C";$("temp").style.color=C(S.a?"bad":"ac")}
- else{["cPuerta","cFocos","cMant"].forEach(i=>chip($(i),"--"));$("temp").textContent="-- °C";$("temp").style.color=""}
+ else{["cPuerta","cFocos","cMant","cVent"].forEach(i=>chip($(i),"--"));$("temp").textContent="-- °C";$("temp").style.color=""}
  const listo=ok&&e===0&&!p&&!(S&&S.a);
  document.querySelectorAll("[data-min]").forEach(b=>b.disabled=!listo);$("bOtro").disabled=!listo;
  $("bCont").disabled=!(ok&&e===3&&!p);$("bStop").disabled=!(ok&&act);

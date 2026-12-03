@@ -12,6 +12,10 @@
                       (si un cable se corta, el pin queda en LOW = "puerta abierta": falla segura)
     Microswitch 2  -> en serie con los 220 V de los focos: corta la energía al abrir la puerta,
                       sin depender del ESP32.
+    Ventilador 12V -> GPIO27 -> 330 Ω -> base del 2N2222A (10 kΩ de base a GND)
+                      emisor a GND · colector al (−) del ventilador · (+) del ventilador a +12 V
+                      diodo 1N4007 en paralelo con el ventilador (banda hacia +12 V)
+                      Velocidad según la temperatura (PWM 25 kHz): ver VENT_* más abajo.
 
   Librería necesaria: "LiquidCrystal I2C" de Frank de Brabander
   (WiFi, Wire y Preferences vienen con el soporte de ESP32 de Espressif, versión 2.x o 3.x)
@@ -44,7 +48,7 @@
   Protocolo (una línea por mensaje)
     ESP32 -> PC
       READY,ESP32-DESINF,3
-      D,<temp>,<temp_real>,<segundos_focos>,<alerta 0/1>               cada 1.5 s
+      D,<temp>,<temp_real>,<segundos_focos>,<alerta 0/1>,<ventilador %> cada 1.5 s
       S,<estado>,<puerta_abierta 0/1>,<restante_s>,<duracion_s>,<min>,<alarma>,<silenciada 0/1>
                                                                        cada 1 s y al cambiar
           estado: 0 = listo, 1 = ciclo en curso, 2 = puerta abierta (pausa),
@@ -93,6 +97,7 @@
 #define LM35_PIN    34      // Solo entrada, ADC1
 #define RELE_PIN    32      // Salida al MOC3021 (optotriac) que dispara el triac de los focos
 #define PUERTA_PIN  33      // Entrada del microswitch de puerta (3.3V al cerrar; pull-down)
+#define VENT_PIN    27      // Salida PWM a la base del 2N2222A (ventilador de 12 V)
 
 // ---------------- Lógica de los focos y de la puerta ----------------
 #define RELE_ACTIVO_EN     HIGH   // MOC3021: HIGH enciende el LED del optotriac -> focos encendidos
@@ -122,6 +127,15 @@
 #define AL_CALOR          1
 #define AL_SENSOR         2
 
+// ---------------- Ventilador por temperatura ----------------
+#define VENT_FREQ_HZ     25000  // PWM fuera del rango audible
+#define VENT_BITS        8      // 0..255
+#define VENT_T_ENCENDER  30.0   // a partir de aquí gira (al mínimo)
+#define VENT_T_APAGAR    28.0   // se apaga al bajar de aquí (histéresis: no prende y apaga a cada rato)
+#define VENT_T_MAXIMO    45.0   // desde aquí, 100 %
+#define VENT_MIN_PCT     40     // por debajo muchos ventiladores de 2 cables no arrancan
+#define VENT_ARRANQUE_MS 500    // al arrancar desde parado, 100 % un momento para vencer la inercia
+
 // ---------------- Horas de focos ----------------
 #define GUARDAR_CADA_S   60     // Guarda las horas de focos cada minuto de uso (y al terminar/pausar)
 
@@ -146,6 +160,8 @@ bool     calor           = false;
 int      lecturasMalas   = 0, lecturasBuenas = 0;
 bool     sensorFalla     = false;
 uint32_t avisosPuerta    = 0;            // veces que se abrió la puerta con un ciclo activo
+uint8_t  ventPct         = 0;            // velocidad actual del ventilador (%)
+uint32_t ventArranqueHasta = 0;
 
 unsigned long tMuestra = 0, tEstado = 0, tLCD = 0, ultimoRxMs = 0;
 int      nMuestras = 0;
@@ -202,7 +218,53 @@ void enviarEstado() {
 }
 
 void publicarTemperatura(float tMostrada, float tReal) {
-  emitirf("D,%.1f,%.1f,%lu,%d", tMostrada, tReal, (unsigned long)ctl.focosS, alertaActiva() ? 1 : 0);
+  emitirf("D,%.1f,%.1f,%lu,%d,%d", tMostrada, tReal, (unsigned long)ctl.focosS, alertaActiva() ? 1 : 0, (int)ventPct);
+}
+
+// ---------------------------------------------------------------
+// VENTILADOR: velocidad según la temperatura mostrada.
+//   < 30 °C apagado · 30–45 °C de 40 % a 100 % · >= 45 °C 100 %
+//   Sobrecalentamiento o falla del sensor: 100 % (falla segura).
+void ventEscribir(uint32_t duty) {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcWrite(VENT_PIN, duty);
+#else
+  ledcWrite(0, duty);
+#endif
+}
+
+void ventIniciar() {
+  pinMode(VENT_PIN, OUTPUT);
+  digitalWrite(VENT_PIN, LOW);
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcAttach(VENT_PIN, VENT_FREQ_HZ, VENT_BITS);
+#else
+  ledcSetup(0, VENT_FREQ_HZ, VENT_BITS);
+  ledcAttachPin(VENT_PIN, 0);
+#endif
+  ventEscribir(0);
+}
+
+uint8_t ventObjetivo() {
+  if (alarma != AL_NINGUNA) return 100;
+  if (!filtroListo) return ventPct;              // aún sin lectura: no cambiar
+  float t = tempFiltrada;
+  if (ventPct == 0 && t < VENT_T_ENCENDER) return 0;
+  if (ventPct > 0 && t < VENT_T_APAGAR) return 0;
+  if (t >= VENT_T_MAXIMO) return 100;
+  float f = (t - VENT_T_ENCENDER) / (VENT_T_MAXIMO - VENT_T_ENCENDER);
+  if (f < 0) f = 0;
+  return (uint8_t)(VENT_MIN_PCT + f * (100 - VENT_MIN_PCT) + 0.5f);
+}
+
+void actualizarVentilador() {
+  uint8_t objetivo = ventObjetivo();
+  uint32_t ahora = millis();
+  if (ventPct == 0 && objetivo > 0) ventArranqueHasta = ahora + VENT_ARRANQUE_MS;
+  ventPct = objetivo;
+  uint32_t maxDuty = (1u << VENT_BITS) - 1;
+  bool arrancando = ventPct > 0 && (int32_t)(ventArranqueHasta - ahora) > 0;
+  ventEscribir(arrancando ? maxDuty : (uint32_t)ventPct * maxDuty / 100);
 }
 
 // Avisos de fin de ciclo. Siempre salen ANTES del siguiente "S" que muestra el nuevo estado.
@@ -318,8 +380,9 @@ void muestrear() {
   if (!sensorFalla && lecturasMalas >= VENTANAS_FALLA) sensorFalla = true;
   if (sensorFalla && lecturasBuenas >= VENTANAS_FALLA) { sensorFalla = false; filtroListo = false; }
   if (mala) {                       // no se usa una lectura imposible para la temperatura
-    publicarTemperatura(tempFiltrada, tempReal);
     actualizarAlarma();
+    actualizarVentilador();
+    publicarTemperatura(tempFiltrada, tempReal);
     return;
   }
 
@@ -337,8 +400,9 @@ void muestrear() {
   if (!calor && tempFiltrada >= TEMP_ALARMA_C) calor = true;
   else if (calor && tempFiltrada < TEMP_REARME_C) calor = false;
 
-  publicarTemperatura(tempFiltrada, tempReal);
   actualizarAlarma();
+  actualizarVentilador();
+  publicarTemperatura(tempFiltrada, tempReal);
 }
 
 void actualizarAlarma() {
@@ -474,6 +538,7 @@ struct Instantanea {
   uint8_t  e, p, a, s, mt;
   uint32_t r, d, h, n;
   float    t;
+  uint8_t  v;
 };
 QueueHandle_t colaOrdenes = nullptr, colaRespuestas = nullptr;
 portMUX_TYPE muxWeb = portMUX_INITIALIZER_UNLOCKED;
@@ -491,6 +556,7 @@ void actualizarFoto() {
   f.h = ctl.focosS;
   f.n = avisosPuerta;
   f.t = tempFiltrada;
+  f.v = ventPct;
   portENTER_CRITICAL(&muxWeb);
   foto = f;
   portEXIT_CRITICAL(&muxWeb);
@@ -519,9 +585,9 @@ void webEstado() {
   portEXIT_CRITICAL(&muxWeb);
   char b[200];
   snprintf(b, sizeof(b),
-           "{\"e\":%u,\"p\":%u,\"r\":%lu,\"d\":%lu,\"m\":%lu,\"t\":%.1f,\"h\":%lu,\"a\":%u,\"s\":%u,\"mt\":%u,\"n\":%lu}",
+           "{\"e\":%u,\"p\":%u,\"r\":%lu,\"d\":%lu,\"m\":%lu,\"t\":%.1f,\"h\":%lu,\"a\":%u,\"s\":%u,\"mt\":%u,\"n\":%lu,\"v\":%u}",
            f.e, f.p, (unsigned long)f.r, (unsigned long)f.d, (unsigned long)(f.d / 60), f.t,
-           (unsigned long)f.h, f.a, f.s, f.mt, (unsigned long)f.n);
+           (unsigned long)f.h, f.a, f.s, f.mt, (unsigned long)f.n, f.v);
   web.sendHeader("Cache-Control", "no-store");
   web.send(200, "application/json", b);
 }
@@ -577,6 +643,7 @@ void setup() {
   // Pull-down: sin el microswitch presionado el pin queda en LOW (puerta abierta).
   // Se pone también una resistencia externa de 10 kΩ a GND: la interna es débil.
   pinMode(PUERTA_PIN, PUERTA_CERRADA_EN == HIGH ? INPUT_PULLDOWN : INPUT_PULLUP);
+  ventIniciar();
 
   Serial.begin(115200);
 
@@ -650,5 +717,6 @@ void loop() {
   enviarEstadoSiToca();
   actualizarLCDSiToca();
   muestrear();
+  actualizarVentilador();
   actualizarFoto();
 }

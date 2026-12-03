@@ -237,6 +237,36 @@ int main() {
     CHECK(alarma == AL_NINGUNA);
   }
 
+  // ---- Ventilador por temperatura (PWM en GPIO 27)
+  {
+    CHECK(mock_ledc_pin == VENT_PIN && mock_ledc_freq == VENT_FREQ_HZ);
+    mock_mv = 300; esperar(15000);                   // ~23 °C mostrados -> apagado
+    CHECK(ventPct == 0 && mock_ledc_duty == 0);
+    mock_mv = 400; esperar(20000);                   // +10 °C -> ~33 °C: gira (40–100 %)
+    CHECK(ventPct >= VENT_MIN_PCT && ventPct < 100);
+    uint8_t medio = ventPct;
+    CHECK(mock_ledc_duty == (uint32_t)ventPct * 255 / 100);   // pasado el arranque a fondo
+    CHECK(tiene(ultima(cl->tx, "D,"), ("," + std::to_string(ventPct)).c_str()));
+    mock_mv = 480; esperar(20000);                   // ~41 °C: más rápido
+    CHECK(ventPct > medio && ventPct < 100);
+    mock_mv = 550; esperar(20000);                   // ~48 °C: 100 %
+    CHECK(ventPct == 100 && mock_ledc_duty == 255);
+    mock_mv = 0; esperar(5000);                      // falla del sensor: 100 % (falla segura)
+    CHECK(alarma == AL_SENSOR && ventPct == 100);
+    mock_mv = 300; esperar(25000);                   // vuelve a ~23 °C: se apaga (histéresis 28 °C)
+    CHECK(alarma == AL_NINGUNA && ventPct == 0 && mock_ledc_duty == 0);
+    // arranque: al pasar de 0 a girando, 100 % un momento
+    mock_mv = 400;
+    for (int i = 0; i < 40 && ventPct == 0; i++) paso(500);
+    CHECK(ventPct > 0 && mock_ledc_duty == 255);
+    paso(VENT_ARRANQUE_MS + 50);
+    CHECK(mock_ledc_duty == (uint32_t)ventPct * 255 / 100);
+    std::string j = mock_peticion(web, HTTP_GET, "/api/estado");
+    CHECK(tiene(j, ("\"v\":" + std::to_string(ventPct)).c_str()));
+    mock_mv = 300; esperar(25000);
+    CHECK(ventPct == 0);
+  }
+
   // ---- Página web (celular): estado JSON, órdenes y aviso de puerta
   {
     mock_al_esperar = [] { una_vuelta(); };          // el loop corre mientras la web espera respuesta

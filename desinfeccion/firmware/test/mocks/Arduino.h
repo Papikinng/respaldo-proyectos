@@ -156,3 +156,11 @@ inline BaseType_t xQueueReceive(QueueHandle_t q, void* item, TickType_t espera) 
 inline void xQueueReset(QueueHandle_t q) { q->d.clear(); }
 inline int mock_tareas = 0;
 inline BaseType_t xTaskCreatePinnedToCore(void (*)(void*), const char*, uint32_t, void*, int, void*, int) { mock_tareas++; return pdTRUE; }
+
+// ---- PWM (LEDC) falso: guarda el último duty escrito ----
+inline uint32_t mock_ledc_duty = 0;
+inline uint32_t mock_ledc_freq = 0;
+inline int mock_ledc_pin = -1;
+inline uint32_t ledcSetup(uint8_t, uint32_t f, uint8_t) { mock_ledc_freq = f; return f; }
+inline void ledcAttachPin(uint8_t pin, uint8_t) { mock_ledc_pin = pin; }
+inline void ledcWrite(uint8_t, uint32_t duty) { mock_ledc_duty = duty; }

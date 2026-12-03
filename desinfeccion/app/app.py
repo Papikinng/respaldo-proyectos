@@ -656,6 +656,7 @@ class App(ctk.CTk):
         self.chip_puerta = fila_chip("Puerta")
         self.chip_focos = fila_chip("Focos")
         self.chip_mant_ctl = fila_chip("Mantenimiento")
+        self.chip_vent = fila_chip("Ventilador")
         ctk.CTkFrame(c2, height=1, fg_color=C["line"]).pack(fill="x", padx=20, pady=(14, 0))
         ft = ctk.CTkFrame(c2, fg_color="transparent")
         ft.pack(fill="x", padx=20, pady=(14, 0))
@@ -843,7 +844,7 @@ class App(ctk.CTk):
                 text_color=C["dark"] if encendidos else C["muted"],
             )
         else:
-            for chip in (self.chip_puerta, self.chip_focos):
+            for chip in (self.chip_puerta, self.chip_focos, self.chip_vent):
                 chip.configure(text="--", fg_color=C["card2"], text_color=C["muted"])
 
         # Botones
@@ -1488,6 +1489,17 @@ class App(ctk.CTk):
 
         self.seg_actual = seg
         horas = seg / 3600.0
+
+        # Ventilador (firmware con control por temperatura)
+        v = d.get("ventilador")
+        if v is None:
+            self.chip_vent.configure(text="--", fg_color=C["card2"], text_color=C["muted"])
+        elif v == 0:
+            self.chip_vent.configure(text="APAGADO", fg_color=C["card2"], text_color=C["muted"])
+        else:
+            self.chip_vent.configure(
+                text=f"{v} %", fg_color=C["warn"] if v >= 100 else C["accent"], text_color=C["dark"]
+            )
 
         # Temperatura
         self.lbl_temp.configure(text=f"{d['temp']:.1f}")

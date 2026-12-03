@@ -18,7 +18,7 @@ desinfeccion/
 **Reparto:** el ESP32 hace TODO el control (focos, puerta, tiempo, horas). La PC solo muestra, ordena
 y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo sigue y la puerta sigue mandando.
 
-## Pines (solo GPIO 25, 26, 33, 32, 35, 34)
+## Pines (GPIO 25, 26, 27, 32, 33, 34; 35 libre)
 
 | Función | ESP32 | Conexión |
 |---|---|---|
@@ -26,6 +26,7 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 | LM35 OUT | GPIO 34 | +Vs a 5V, GND a GND |
 | **Focos (MOC3021 + triac)** | **GPIO 32** | bornera → resistencia → pata 1 del MOC3021; pata 2 del MOC → GND del ESP32 |
 | **Microswitch de puerta** | **GPIO 33** | una pata a **3.3V**, la otra a GPIO 33 + **10 kΩ de GPIO 33 a GND** |
+| **Ventilador 12 V (2N2222A)** | **GPIO 27** | 330 Ω → base; 10 kΩ base a GND; emisor a GND; colector al (−) del ventilador (ver «Ventilador») |
 | (libre) | GPIO 35 | |
 
 - **Focos:** GPIO 32 en **HIGH** enciende el LED del MOC3021, que dispara el BTA12-600B. Circuito de potencia en serie: A1 → focos (bornera 2) → 220 V (bornera 3) → microswitch de seguridad (bornera 4) → A2. En el `.ino`: `RELE_ACTIVO_EN HIGH`.
@@ -44,6 +45,7 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 | D32 | bornera → 150 Ω → pata 1 del MOC3021 (pata 2 a GND) |
 | D33 | microswitch 1 (COM/NO) + 10 kΩ a GND |
 | D34 | OUT del LM35 |
+| D27 | 330 Ω → base del 2N2222A (ventilador de 12 V) |
 | 3V3 | otra pata del microswitch 1 |
 | VIN | 5 V del L7805, VCC de la LCD y +Vs del LM35 |
 | GND | GND común: fuente, LCD, LM35, MOC3021 y la resistencia de 10 kΩ |
@@ -51,6 +53,43 @@ y guarda en la base de datos. Si la PC se apaga o se pierde el WiFi, el ciclo si
 Potencia: MOC pata 6 → 330–360 Ω → A2 · MOC pata 4 → G · A1 → focos (bornera 2) → 220 V (bornera 3) → microswitch 2 (bornera 4) → A2. Snubber recomendado en paralelo con el triac (A1–A2): 39–100 Ω + 10–47 nF X2 275 V AC.
 
 > **SEGURIDAD:** los focos UV-C dañan ojos y piel. El ESP32 apaga los focos al abrir la puerta, pero la protección principal debe ser además un **interruptor de seguridad de puerta en serie con la alimentación de los focos** (corta la energía físicamente, sin depender del software). El triac y el microswitch de 220 V deben estar dimensionados para la corriente y el voltaje de los focos; deja la parte de red eléctrica a una persona calificada.
+
+## Ventilador de 12 V (velocidad por temperatura)
+
+**Conexión** (el 2N2222A trabaja como interruptor del lado de GND):
+
+```
++12 V ──┬───────────── (+) ventilador
+        │                    │
+   1N4007 (banda a +12 V)    │
+        │                    │
+        └───────────── (−) ventilador
+                             │
+                       colector (C)
+D27 ──[330 Ω]──┬──── base (B)      2N2222A
+               │     emisor (E) ── GND
+            [10 kΩ]
+               │
+              GND
+```
+
+- **330 Ω** en la base: con 3.3 V da ~7.5 mA, suficiente para saturar el 2N2222A con los ~0.25 A del ventilador (con 1 kΩ no satura y se calienta).
+- **10 kΩ** de base a GND: mantiene el ventilador apagado mientras el ESP32 arranca.
+- **1N4007** en paralelo con el ventilador, **banda (cátodo) hacia +12 V**: protege al transistor del pico del motor al cortar.
+- **GND común:** el GND de los 12 V y el del ESP32 deben estar unidos (salen de la misma fuente).
+- 2N2222A (TO-92, cara plana hacia ti, patas abajo): **E – B – C** de izquierda a derecha. Algunas versiones (P2N2222A) vienen al revés, **C – B – E**: revisa la hoja de datos de tu transistor.
+- Ventilador de 2 cables: rojo = (+), negro = (−). Si tiene 3 cables, el amarillo (tacómetro) queda sin conectar.
+
+**Funcionamiento** (temperatura mostrada, PWM de 25 kHz):
+
+| Temperatura | Ventilador |
+|---|---|
+| < 30 °C | Apagado (se apaga al bajar de 28 °C) |
+| 30 → 45 °C | De 40 % a 100 % |
+| ≥ 45 °C | 100 % |
+| Sobrecalentamiento o falla del sensor | 100 % |
+
+Al arrancar desde parado gira al 100 % medio segundo para vencer la inercia. La velocidad aparece en la PC, en el celular y en la línea `D` (último campo, en %). Los valores se cambian en el `.ino` (`VENT_T_ENCENDER`, `VENT_T_MAXIMO`, `VENT_MIN_PCT`).
 
 ## Exportar lecturas (CSV)
 

@@ -42,6 +42,7 @@ def parsear_linea(linea):
                     "real": float(partes[2]),
                     "seg": int(partes[3]),
                     "alerta": partes[4].strip() == "1",
+                    "ventilador": int(partes[5]) if len(partes) > 5 else None,
                 },
             )
         if tag == "S" and len(partes) >= 6:
