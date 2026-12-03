@@ -15,6 +15,9 @@
 
 static double VELOCIDAD = 1.0;
 #define SIN_ACTIVIDAD_MS ((uint32_t)(10000.0 * VELOCIDAD))
+#ifndef USAR_LCD
+#define USAR_LCD 1   // las pruebas revisan también los textos de la pantalla opcional
+#endif
 #include "../esp32_desinfeccion/esp32_desinfeccion.ino"
 
 static void no_bloquear(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }

@@ -1,6 +1,9 @@
 // Prueba el .ino COMPLETO (WiFi, relé, puerta, protocolo, memoria) con librerías falsas.
 // g++ -std=c++17 -Wall -Wextra -Imocks test_sketch.cpp -o t && ./t
 #include "Arduino.h"
+#ifndef USAR_LCD
+#define USAR_LCD 1   // las pruebas revisan también los textos de la pantalla opcional
+#endif
 #include "../esp32_desinfeccion/esp32_desinfeccion.ino"
 
 static int fallos = 0;

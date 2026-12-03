@@ -1,8 +1,11 @@
 /*
-  Equipo de desinfección · ESP32 con zona WiFi + LCD 16x2 I2C + LM35 + triac de focos + sensor de puerta
+  Equipo de desinfección · ESP32 con zona WiFi + LM35 + triac de focos + sensor de puerta + ventilador
+
+  Alimentación: ESP32 por USB desde la PC. GND del ESP32 unido al GND de la fuente de 12 V.
 
   Conexiones:
-    LCD I2C        -> VCC = 5V/VIN, GND = GND, SDA = GPIO25, SCL = GPIO26
+    (Sin pantalla. Si algún día se agrega una LCD 16x2 I2C: SDA = GPIO25, SCL = GPIO26
+     y poner USAR_LCD en 1 más abajo.)
     LM35           -> +Vs = 5V/VIN, GND = GND, OUT = GPIO34
     Focos (triac)  -> GPIO32 -> resistencia -> pata 1 del MOC3021; pata 2 del MOC a GND
                       MOC3021 -> BTA12-600B -> focos. GPIO32 en HIGH = focos encendidos.
@@ -17,8 +20,8 @@
                       diodo 1N4007 en paralelo con el ventilador (banda hacia +12 V)
                       Velocidad según la temperatura (PWM 25 kHz): ver VENT_* más abajo.
 
-  Librería necesaria: "LiquidCrystal I2C" de Frank de Brabander
-  (WiFi, Wire y Preferences vienen con el soporte de ESP32 de Espressif, versión 2.x o 3.x)
+  No necesita librerías extra (WiFi, WebServer y Preferences vienen con el soporte de ESP32
+  de Espressif, versión 2.x o 3.x). Solo con USAR_LCD = 1 hace falta "LiquidCrystal I2C".
 
   COMUNICACIÓN
     El ESP32 crea su propia red WiFi (WIFI_SSID / WIFI_PASS). Desde esa red:
@@ -72,8 +75,14 @@
 #include <stdlib.h>
 #include <strings.h>
 #include <math.h>
+// ---------------- Pantalla ----------------
+#ifndef USAR_LCD
+#define USAR_LCD 0        // 0 = el equipo NO tiene pantalla (GPIO 25 y 26 quedan libres)
+#endif
+#if USAR_LCD
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
+#endif
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -140,7 +149,9 @@
 #define GUARDAR_CADA_S   60     // Guarda las horas de focos cada minuto de uso (y al terminar/pausar)
 
 ControlCiclo ctl;
+#if USAR_LCD
 LiquidCrystal_I2C lcd(LCD_ADDR, LCD_COLS, LCD_ROWS);
+#endif
 Preferences prefs;
 WiFiServer servidor(TCP_PORT);
 WiFiClient cliente;
@@ -303,8 +314,12 @@ void enviarEstadoSiToca() {
 void lcdLinea(int fila, const char* texto) {
   char b[17];
   snprintf(b, sizeof(b), "%-16.16s", texto);
+#if USAR_LCD
   lcd.setCursor(0, fila);
   lcd.print(b);
+#else
+  (void)fila;
+#endif
 }
 
 void actualizarLCD() {
@@ -647,9 +662,11 @@ void setup() {
 
   Serial.begin(115200);
 
+#if USAR_LCD
   Wire.begin(SDA_PIN, SCL_PIN);
   lcd.init();
   lcd.backlight();
+#endif
 
   analogReadResolution(12);
   analogSetPinAttenuation(LM35_PIN, ADC_11db);
@@ -673,15 +690,15 @@ void setup() {
     char dir[32];
     lcdLinea(0, "Red WiFi:");
     lcdLinea(1, WIFI_SSID);
-    delay(1500);
+    if (USAR_LCD) delay(1500);
     snprintf(dir, sizeof(dir), "%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
     lcdLinea(0, "IP del equipo:");
     lcdLinea(1, dir);
-    delay(1500);
+    if (USAR_LCD) delay(1500);
   } else {
     lcdLinea(0, "ERROR WiFi");
     lcdLinea(1, "Reinicia equipo");
-    delay(3000);
+    if (USAR_LCD) delay(3000);
   }
 
   for (int i = 0; i < 10; i++) {          // descarte para estabilizar el ADC
