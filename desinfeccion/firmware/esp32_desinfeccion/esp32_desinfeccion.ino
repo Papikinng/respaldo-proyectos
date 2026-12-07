@@ -1,7 +1,7 @@
 /*
-  Equipo de desinfección · ESP32 con zona WiFi + LM35 + triac de focos + sensor de puerta + ventilador
+  Equipo de desinfección · ESP32 con zona WiFi + LM35 + triac de focos + sensor de puerta
 
-  Alimentación: ESP32 por USB desde la PC. GND del ESP32 unido al GND de la fuente de 12 V.
+  Alimentación: ESP32 por USB desde la PC (el mismo cable lleva la comunicación serial con la interfaz).
 
   Conexiones:
     (Sin pantalla. Si algún día se agrega una LCD 16x2 I2C: SDA = GPIO25, SCL = GPIO26
@@ -15,10 +15,8 @@
                       (si un cable se corta, el pin queda en LOW = "puerta abierta": falla segura)
     Microswitch 2  -> en serie con los 220 V de los focos: corta la energía al abrir la puerta,
                       sin depender del ESP32.
-    Ventilador 12V -> GPIO27 -> 330 Ω -> base del 2N2222A (10 kΩ de base a GND)
-                      emisor a GND · colector al (−) del ventilador · (+) del ventilador a +12 V
-                      diodo 1N4007 en paralelo con el ventilador (banda hacia +12 V)
-                      Velocidad según la temperatura (PWM 25 kHz): ver VENT_* más abajo.
+    (Sin ventilador. Si algún día se agrega uno de 12 V por temperatura: GPIO27 -> 330 Ω ->
+     base de un 2N2222A, y poner USAR_VENTILADOR en 1 más abajo.)
 
   No necesita librerías extra (WiFi, WebServer y Preferences vienen con el soporte de ESP32
   de Espressif, versión 2.x o 3.x). Solo con USAR_LCD = 1 hace falta "LiquidCrystal I2C".
@@ -26,8 +24,8 @@
   COMUNICACIÓN
     El ESP32 crea su propia red WiFi (WIFI_SSID / WIFI_PASS). Desde esa red:
       - Celular o cualquier navegador: http://192.168.4.1 (página web servida por el ESP32).
-      - Interfaz de la PC (app.py): TCP a 192.168.4.1:5000.
-    El mismo protocolo de texto funciona también por el Monitor Serie (115200) para pruebas.
+    Interfaz de la PC (app.py): por el cable USB (serial a 115200), o por TCP a 192.168.4.1:5000.
+    El mismo protocolo de texto sirve en los dos caminos (y en el Monitor Serie para pruebas).
     La página web corre en su propia tarea: aunque un celular sea lento, no frena el loop de seguridad.
 
   ALARMAS (suenan en el celular y en la PC que tengan la interfaz abierta)
@@ -79,6 +77,10 @@
 #ifndef USAR_LCD
 #define USAR_LCD 0        // 0 = el equipo NO tiene pantalla (GPIO 25 y 26 quedan libres)
 #endif
+// ---------------- Ventilador ----------------
+#ifndef USAR_VENTILADOR
+#define USAR_VENTILADOR 0 // 0 = el equipo NO tiene ventilador (GPIO 27 queda libre)
+#endif
 #if USAR_LCD
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
@@ -106,7 +108,7 @@
 #define LM35_PIN    34      // Solo entrada, ADC1
 #define RELE_PIN    32      // Salida al MOC3021 (optotriac) que dispara el triac de los focos
 #define PUERTA_PIN  33      // Entrada del microswitch de puerta (3.3V al cerrar; pull-down)
-#define VENT_PIN    27      // Salida PWM a la base del 2N2222A (ventilador de 12 V)
+#define VENT_PIN    27      // Solo con USAR_VENTILADOR = 1: PWM a la base del 2N2222A
 
 // ---------------- Lógica de los focos y de la puerta ----------------
 #define RELE_ACTIVO_EN     HIGH   // MOC3021: HIGH enciende el LED del optotriac -> focos encendidos
@@ -171,7 +173,7 @@ bool     calor           = false;
 int      lecturasMalas   = 0, lecturasBuenas = 0;
 bool     sensorFalla     = false;
 uint32_t avisosPuerta    = 0;            // veces que se abrió la puerta con un ciclo activo
-uint8_t  ventPct         = 0;            // velocidad actual del ventilador (%)
+uint8_t  ventPct         = 0;            // velocidad del ventilador (%); siempre 0 sin ventilador
 uint32_t ventArranqueHasta = 0;
 
 unsigned long tMuestra = 0, tEstado = 0, tLCD = 0, ultimoRxMs = 0;
@@ -233,6 +235,7 @@ void publicarTemperatura(float tMostrada, float tReal) {
 }
 
 // ---------------------------------------------------------------
+#if USAR_VENTILADOR
 // VENTILADOR: velocidad según la temperatura mostrada.
 //   < 30 °C apagado · 30–45 °C de 40 % a 100 % · >= 45 °C 100 %
 //   Sobrecalentamiento o falla del sensor: 100 % (falla segura).
@@ -277,6 +280,10 @@ void actualizarVentilador() {
   bool arrancando = ventPct > 0 && (int32_t)(ventArranqueHasta - ahora) > 0;
   ventEscribir(arrancando ? maxDuty : (uint32_t)ventPct * maxDuty / 100);
 }
+#else
+void ventIniciar() {}             // sin ventilador: GPIO 27 sin usar
+void actualizarVentilador() {}
+#endif
 
 // Avisos de fin de ciclo. Siempre salen ANTES del siguiente "S" que muestra el nuevo estado.
 void atenderEventos() {

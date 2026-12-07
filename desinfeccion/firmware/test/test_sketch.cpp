@@ -240,7 +240,8 @@ int main() {
     CHECK(alarma == AL_NINGUNA);
   }
 
-  // ---- Ventilador por temperatura (PWM en GPIO 27)
+  // ---- Ventilador por temperatura (PWM en GPIO 27), solo si el equipo lo tiene
+#if USAR_VENTILADOR
   {
     CHECK(mock_ledc_pin == VENT_PIN && mock_ledc_freq == VENT_FREQ_HZ);
     mock_mv = 300; esperar(15000);                   // ~23 °C mostrados -> apagado
@@ -269,6 +270,14 @@ int main() {
     mock_mv = 300; esperar(25000);
     CHECK(ventPct == 0);
   }
+#else
+  {                                                  // sin ventilador: GPIO 27 sin PWM y siempre 0 %
+    mock_mv = 550; esperar(20000);
+    CHECK(ventPct == 0 && mock_ledc_pin != VENT_PIN);
+    CHECK(tiene(ultima(cl->tx, "D,"), ",0"));
+    mock_mv = 300; esperar(25000);
+  }
+#endif
 
   // ---- Página web (celular): estado JSON, órdenes y aviso de puerta
   {

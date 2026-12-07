@@ -14,7 +14,7 @@ if os.name == "nt":
     PY_VENV = os.path.join(VENV, "Scripts", "python.exe")
 else:
     PY_VENV = os.path.join(VENV, "bin", "python")
-PRUEBA = ["-c", "import customtkinter, matplotlib"]
+PRUEBA = ["-c", "import customtkinter, matplotlib, serial"]
 
 
 def tiene_librerias(py):

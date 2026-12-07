@@ -19,7 +19,7 @@ DEFAULTS = {
     "temp_base": "23.0",
     "usar_base": "1",
     "guardar_cada_s": "10",       # cada cuántos segundos se guarda una lectura
-    "esp_host": "192.168.4.1",    # IP del ESP32 en su red WiFi
+    "esp_host": "USB",            # USB (cable, busca el puerto solo), un puerto (COM5) o la IP 192.168.4.1
     "esp_port": "5000",
 }
 
