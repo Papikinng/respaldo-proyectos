@@ -1,7 +1,7 @@
 # Reglas de redacción: póster y presentación de BIOCLEANER
 
-Reglas que pidió Jose para el póster científico (`BIOCLEANER_Poster_Cientifico.pptx`) y que también
-valen para la presentación (`Diapositivas_Proyecto_I.pptx`). Revisarlas antes de cualquier cambio.
+Reglas que pidió Jose para el póster científico (`BIOCLEANER_Poster_Cientifico.pptx`); también se
+aplicaron a la presentación (`Diapositivas_Proyecto_I.pptx`). Revisarlas antes de cualquier cambio.
 
 ## Generales
 - Título del póster: **BIOCLEANER** (debajo, en pequeño, la descripción del sistema).
@@ -11,7 +11,10 @@ valen para la presentación (`Diapositivas_Proyecto_I.pptx`). Revisarlas antes d
 - Decir **"hospitales y laboratorios"**, no "consultorios".
 - No poner **"254 nm"**.
 - No poner textos **entre paréntesis**.
-- El equipo **no tiene ventilador, ni LCD**; la **fuente lineal no se muestra** en el diagrama.
+- **Ventilador:** el objetivo específico 2 es la ventilación forzada, así que el póster y la presentación
+  lo muestran como parte del diseño (salida "Ventilador · Extracción de aire"). En el equipo físico aún no
+  está instalado; el firmware lo tiene listo con `USAR_VENTILADOR` (poner 1 al conectarlo).
+- El equipo **no tiene LCD**; en el póster la **fuente lineal no se muestra** en el diagrama.
 - Los **objetivos** (general y específicos) deben ser **los oficiales del proyecto**, copiados textualmente
   (ver abajo), no redactados de nuevo: los que se habían inventado fueron observados.
 
@@ -26,7 +29,8 @@ valen para la presentación (`Diapositivas_Proyecto_I.pptx`). Revisarlas antes d
 - Sin equipos electrónicos, sin "IAAS", sin paréntesis.
 
 ## Resultados
-- Deben decir si el proyecto **cumple el objetivo**, punto por punto.
+- Deben decir si el proyecto **cumple los objetivos**, uno por cada objetivo específico oficial:
+  gabinete seguro, ventilación forzada, control automático, dosis germicida.
 - **Sin nombres de componentes.**
 
 ## Conclusiones
