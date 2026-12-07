@@ -129,6 +129,7 @@ class Msg:
     """Sustituye a tkinter.messagebox: guarda lo mostrado y responde lo configurado."""
 
     respuesta = True
+    texto = None
     registro = []
 
     @classmethod
@@ -157,7 +158,9 @@ def instalar():
     mb.showwarning = Msg._info("showwarning")
     fd = types.ModuleType("tkinter.filedialog")
     fd.asksaveasfilename = lambda **k: ""
-    tk.ttk, tk.messagebox, tk.filedialog = ttk, mb, fd
+    sd = types.ModuleType("tkinter.simpledialog")
+    sd.askstring = lambda *a, **k: Msg.texto      # lo que "escribe" el usuario (None = cancelar)
+    tk.ttk, tk.messagebox, tk.filedialog, tk.simpledialog = ttk, mb, fd, sd
 
     ctk = types.ModuleType("customtkinter")
     for nombre in ("CTk", "CTkFrame", "CTkLabel", "CTkButton", "CTkEntry", "CTkTextbox", "CTkScrollbar", "CTkToplevel"):
@@ -189,6 +192,7 @@ def instalar():
             "tkinter.ttk": ttk,
             "tkinter.messagebox": mb,
             "tkinter.filedialog": fd,
+            "tkinter.simpledialog": sd,
             "customtkinter": ctk,
             "matplotlib.backends.backend_tkagg": tkagg,
         }

@@ -363,6 +363,29 @@ def main(ruta_sim):
     # app abierta con un ciclo YA en marcha en pausa por puerta: se registra igual
     b._on_estado({"estado": E_PUERTA, "puerta": True, "restante": 40, "duracion": 60, "min": 1})
     check(b.ciclo_id is not None, "ciclo ya en marcha al abrir la app se registra")
+
+    # ---------------------------------------------------------------- borrar historial: pide contraseña
+    check(not hasattr(b, "purgar"), "ya no existe la opción de borrar lecturas")
+    b.db.set("esp_equipo", 777)
+    b.db.importar_ciclo_esp(777, {"n": 5, "inicio": 0, "fin": 0, "minutos": 1, "segundos": 60, "resultado": 1,
+                                  "aperturas": 0, "origen": 3, "temp_max": 25.0, "alarma": 0})
+    b.db.set("esp_ultimo", 6)
+    total = b.db.resumen_ciclos()["total"]
+    check(total >= 2, "hay ciclos para borrar")
+    Msg.texto = None
+    b.borrar_historial_ciclos()
+    check(b.db.resumen_ciclos()["total"] == total, "cancelar la contraseña no borra nada")
+    Msg.texto = "mala"
+    b.borrar_historial_ciclos()
+    check(b.db.resumen_ciclos()["total"] == total and Msg.registro[-1][0] == "showerror", "contraseña incorrecta: no borra")
+    Msg.texto, Msg.respuesta = "1234", False
+    b.borrar_historial_ciclos()
+    check(b.db.resumen_ciclos()["total"] == total, "contraseña correcta pero dice que no: no borra")
+    Msg.texto, Msg.respuesta = "1234", True
+    b.borrar_historial_ciclos()
+    check(b.db.resumen_ciclos()["total"] == 0, "con la contraseña correcta se borra el historial")
+    check(b.db.ultimo_registro_esp(777) == 6, "los ciclos borrados no vuelven a bajar del ESP32")
+    Msg.texto = None
     b._cerrar()
 
     print()

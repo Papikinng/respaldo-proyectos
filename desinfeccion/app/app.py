@@ -11,7 +11,7 @@ import time
 import tkinter as tk
 from collections import deque
 from datetime import datetime
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import customtkinter as ctk
 import matplotlib.dates as mdates
@@ -1028,6 +1028,17 @@ class App(ctk.CTk):
         self.tabla_ciclos.configure(yscrollcommand=sc.set)
         self.tabla_ciclos.pack(side="left", fill="both", expand=True)
         sc.pack(side="right", fill="y")
+        self.btn_borrar_ciclos = ctk.CTkButton(
+            ch,
+            text="🔒  Borrar historial de ciclos",
+            height=36,
+            corner_radius=10,
+            fg_color=C["card2"],
+            hover_color=C["bad"],
+            text_color=C["text"],
+            command=self.borrar_historial_ciclos,
+        )
+        self.btn_borrar_ciclos.pack(anchor="e", padx=14, pady=(0, 14))
 
     def _refrescar_ciclos(self):
         r = self.db.resumen_ciclos()
@@ -1177,7 +1188,6 @@ class App(ctk.CTk):
         for texto, cmd in (
             ("Exportar lecturas a CSV", self.exportar_csv),
             ("Restaurar horas del ESP32 con las de la base", self.restaurar_horas),
-            ("Borrar lecturas de más de 30 días", self.purgar),
         ):
             ctk.CTkButton(
                 c2,
@@ -1514,6 +1524,8 @@ class App(ctk.CTk):
         equipo = d["equipo"]
         if equipo and self.db.get("esp_equipo") != str(equipo):
             self.db.set("esp_equipo", equipo)     # ESP32 nuevo o reemplazado: sus ciclos no se mezclan
+        if equipo:
+            self.db.set("esp_ultimo", d["ultimo"])
         nuevos = 0
         for r in self._registro_buffer:
             self.db.importar_ciclo_esp(equipo, r)
@@ -1736,14 +1748,31 @@ class App(ctk.CTk):
             self.seg_actual = seg
             self._msg("Contador del ESP32 restaurado.", "ok")
 
-    def purgar(self):
-        if messagebox.askyesno(
-            "Borrar lecturas",
-            "Se borrarán las lecturas de más de 30 días.\nLos mantenimientos, ciclos y horas no se tocan.\n\n¿Continuar?",
+    def borrar_historial_ciclos(self):
+        """Borra el historial de ciclos. Siempre pide la contraseña, aunque ya se haya entrado."""
+        usuario = self.db_real.get("usuario")
+        clave = simpledialog.askstring(
+            "Borrar historial de ciclos",
+            f"Para borrar el historial de ciclos escribe la contraseña de «{usuario}»:",
+            show="*",
+            parent=self,
+        )
+        if clave is None:          # canceló
+            return
+        ok, motivo = self._verificar_login(usuario, clave)
+        if not ok:
+            messagebox.showerror("Borrar historial de ciclos", motivo or "Contraseña incorrecta.")
+            return
+        n = self.db.resumen_ciclos()["total"]
+        if not messagebox.askyesno(
+            "Borrar historial de ciclos",
+            f"Se borrarán los {n} ciclos del historial. No se puede deshacer.\n"
+            "Las lecturas de temperatura, los mantenimientos y las horas de focos no se tocan.\n\n¿Continuar?",
         ):
-            n = self.db.purgar_lecturas(30)
-            self._tick_stats(reprogramar=False)
-            self._msg(f"{n} lecturas borradas.", "ok")
+            return
+        self.db.borrar_ciclos()
+        self._refrescar_ciclos()
+        self._msg(f"Historial de ciclos borrado ({n} ciclos).", "ok")
 
     def _cerrar(self):
         if self._ciclo_activo() and not messagebox.askyesno(

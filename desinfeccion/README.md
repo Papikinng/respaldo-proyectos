@@ -114,6 +114,7 @@ La base de datos vive en la PC, pero **el ESP32 guarda su propio registro** de l
 - **Fecha:** el ESP32 no tiene reloj. La toma de la PC al conectarse o del celular cada vez que abre la página. Si un ciclo se hace después de un corte de energía y ninguno de los dos le dio la hora, queda como **"Sin fecha"** (los demás datos sí se guardan).
 - Si se hacen más de 60 ciclos sin abrir la interfaz de la PC, los más antiguos se pierden.
 - Con un firmware antiguo (sin registro), la interfaz vuelve sola al modo anterior: anota los ciclos que ve mientras está abierta.
+- **Borrar el historial:** *Opciones avanzadas > Ciclos > Borrar historial de ciclos*. Siempre **pide la contraseña** (aunque ya hayas entrado) y una confirmación. Los ciclos borrados no vuelven a bajar del ESP32. Las lecturas de temperatura, los mantenimientos y las horas de focos no se tocan; ya no hay opción para borrar lecturas.
 
 ## Paso 1 · Cargar el firmware (Arduino IDE)
 

@@ -22,6 +22,7 @@ DEFAULTS = {
     "esp_host": "USB",            # USB (cable, busca el puerto solo), un puerto (COM5) o la IP 192.168.4.1
     "esp_port": "5000",
     "esp_equipo": "0",            # id del ESP32 cuyo registro de ciclos se descarga (0 = aún ninguno)
+    "esp_ultimo": "0",            # último número de ciclo que informó ese ESP32
 }
 
 
@@ -225,9 +226,20 @@ class Database:
 
     # ---------------- registro de ciclos del ESP32 ----------------
     def ultimo_registro_esp(self, equipo):
-        """Último número de ciclo del ESP32 `equipo` que ya está en la base."""
+        """Último número de ciclo del ESP32 `equipo` que ya está en la base (o que se borró a propósito)."""
         f = self.con.execute("SELECT MAX(esp_n) m FROM ciclos WHERE esp_equipo = ?", (int(equipo),)).fetchone()
-        return int(f["m"] or 0)
+        borrado = self.get(f"esp_borrado_{int(equipo)}", int) if self.get(f"esp_borrado_{int(equipo)}") != "None" else 0
+        return max(int(f["m"] or 0), borrado)
+
+    def borrar_ciclos(self):
+        """Borra todo el historial de ciclos. Para que no vuelvan a bajar del registro del ESP32,
+        se recuerda hasta qué número de ciclo se borró."""
+        equipo = self.get("esp_equipo", int)
+        if equipo:
+            hasta = max(self.ultimo_registro_esp(equipo), self.get("esp_ultimo", int))
+            self.set(f"esp_borrado_{equipo}", hasta)
+        self.con.execute("DELETE FROM ciclos")
+        self.con.commit()
 
     def importar_ciclo_esp(self, equipo, d):
         """Guarda un ciclo del registro del ESP32. Si ya estaba (mismo equipo y número), lo actualiza."""
