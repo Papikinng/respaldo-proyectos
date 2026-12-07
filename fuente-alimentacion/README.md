@@ -16,7 +16,7 @@ Diseño en Proteus (ISIS para el esquemático, ARES para el PCB). Estado al 26/1
 
 | Rama | Componentes en orden |
 |---|---|
-| **12 V** | FUSI1 → C1 2200 µF/25 V (bajado de 4700 µF: solo alimenta 1 ventilador) → C3 100 nF → **L7812** (TO-220) → C6 100 nF |
+| **12 V** | FUSI1 → C1 2200 µF/25 V (bajado de 4700 µF: diseñada para ~0.25 A) → C3 100 nF → **L7812** (TO-220) → C6 100 nF |
 | **5 V** | D1 1N4007 (aislamiento) → FUSI2 → C2 2200 µF/25 V → C4 100 nF → **LM7805** (TO-220) → C5 100 nF |
 
 ## 2. PCB (ARES) y fabricación
@@ -27,15 +27,15 @@ Diseño en Proteus (ISIS para el esquemático, ARES para el PCB). Estado al 26/1
 
 ## 3. Carga y medición
 
-- Carga: 1 ventilador DC de 12 V (~0.15–0.25 A) + electrónica de control de 5 V.
-- El ESP32 del equipo de desinfección se alimenta **por USB desde la PC**, no desde el 7805. La salida de **12 V** alimenta el ventilador (controlado por el 2N2222A). El **GND de la fuente se une al GND del ESP32**.
+- Diseñada para ~0.25 A en cada rama (12 V y 5 V).
+- En el equipo de desinfección actual las salidas **no alimentan ninguna carga**: el ESP32 va por USB desde la PC y el equipo ya no tiene ventilador. Las pruebas con carga se hacen con resistencias (paso 7).
 - Multímetro **UNI-T UT39C+** (negra en COM, roja en V Ω µA mA °C).
 
 ## 4. Observaciones del diseño (revisar antes de soldar)
 
 1. **Fusible en el primario de 220 V.** FUSI1/FUSI2 no protegen ante un corto en BR1 o C1. Agregar fusible lento (T) en el primario; ~250–500 mA para un transformador pequeño (calcular con sus VA). Aislar todo lo de 220 V con termocontraíble.
 2. **Margen del 7812.** Necesita ≥ ~14 V en la entrada. Con 12 V AC hay ~15.5 V; con red −10 % y el rizado de C1 con carga (~1.1 V a 0.25 A) puede quedar en ~13.5–14 V. Medir con carga (paso 7.3). Si falla: transformador de 15 V AC o C1 de 3300–4700 µF.
-3. **Fusibles lentos.** Los 2200 µF dan un pico al encender. FUSI1: lento de 500 mA basta para el ventilador. FUSI2: 1 A.
+3. **Fusibles lentos.** Los 2200 µF dan un pico al encender. FUSI1: lento de 500 mA basta para ~0.25 A. FUSI2: 1 A.
 4. **Disipación del 7805** (entrada ~14.8 V): ~1 W a 0.1 A; ~5 W a 0.5 A → con más de ~0.2 A necesita disipador. El 7812 disipa < 1 W.
 
 ## 5. Orden de soldadura (de lo más bajo a lo más alto)
@@ -76,9 +76,9 @@ Visual con lupa: sin puentes de estaño (sobre todo entre pines de los regulador
 Apagar y descargar C1/C2 (resistencia de 100 Ω–1 kΩ) antes de tocar la placa.
 
 **Con carga:**
-1. Conectar el ventilador (12 V) y la electrónica (5 V).
+1. Conectar una carga de prueba: en 12 V, resistencia de 47 Ω / 5 W (≈0.25 A); en 5 V, 22 Ω / 2 W (≈0.23 A). Se calientan: no tocarlas.
 2. Las salidas no deben bajar más de ~0.1–0.2 V.
-3. **Entrada del 7812 (en C1) con el ventilador andando: ≥ 14 V.**
+3. **Entrada del 7812 (en C1) con la carga conectada: ≥ 14 V.**
 4. Corriente: multímetro **en serie**, rango de mA (o borne de 10 A/20 A si puede pasar el máximo del rango). Después **volver la punta roja a V Ω** (si no, al medir voltaje se hace un corto).
 5. A los 10–15 min tocar los reguladores: tibios = bien; si no se aguanta el dedo, disipador.
 6. Rizado aproximado: V~ sobre C1 con carga → algunos cientos de mV (referencia, no es una medición exacta).
@@ -91,7 +91,7 @@ Apagar y descargar C1/C2 (resistencia de 100 Ω–1 kΩ) antes de tocar la placa
 | 0 V después del puente | Puente mal orientado; pista cortada o pad levantado |
 | Salida ≈ entrada | Regulador con pines invertidos o dañado |
 | 0 V en la rama de 5 V | D1 al revés o FUSI2 abierto |
-| 12 V cae con el ventilador | Entrada del 7812 < 14 V (punto 4.2) |
+| 12 V cae con carga | Entrada del 7812 < 14 V (punto 4.2) |
 | Regulador muy caliente | Bajar corriente o poner disipador |
 
 ## Pendiente

@@ -1,4 +1,6 @@
-# Equipo de desinfección · ESP32 por cable USB + interfaz en PC y celular por WiFi
+# BIOCLEANER · Equipo de desinfección UV-C
+
+ESP32 por cable USB + interfaz en la PC y en el celular por WiFi.
 
 ```
 desinfeccion/
@@ -12,7 +14,7 @@ desinfeccion/
 │   ├── database.py     (SQLite: equipo.db se crea sola junto a app.py)
 │   ├── link.py         (enlace con el ESP32: cable USB o WiFi)
 │   └── requirements.txt
-├── docs/Diapositivas_Proyecto_I.pptx ← presentación del proyecto (Proyecto de Bioingeniería I)
+├── docs/                            ← presentación (Diapositivas_Proyecto_I.pptx) y póster científico (BIOCLEANER_Poster_Cientifico.pptx)
 ├── tests/ y firmware/test/          ← pruebas de desarrollo (opcionales, no se usan en el equipo)
 ```
 
@@ -20,26 +22,25 @@ desinfeccion/
 y guarda en la base de datos. La PC se comunica con el ESP32 por el **mismo cable USB-C que lo alimenta** (serial, 115200 baudios);
 el celular, por la red WiFi del equipo. Si se cierra la interfaz, el ciclo sigue y la puerta sigue mandando.
 
-**Encendido:** un **switch on/off** en la entrada de 220 V, antes del fusible del primario, apaga la fuente (ventilador y focos).
+**Encendido:** un **switch on/off** en la entrada de 220 V, antes del fusible del primario, corta la alimentación de 220 V del equipo.
 El ESP32 se apaga desconectando el USB.
 
-## Pines (GPIO 27, 32, 33, 34; libres: 25, 26, 35)
+## Pines (GPIO 32, 33, 34; libres: 25, 26, 27, 35)
 
-El equipo **no tiene pantalla (LCD)**: todo se ve en la PC y en el celular.
+El equipo **no tiene pantalla (LCD) ni ventilador**: todo se ve en la PC y en el celular.
 
 | Función | ESP32 | Conexión |
 |---|---|---|
 | LM35 OUT | GPIO 34 | +Vs a 5V, GND a GND |
 | **Focos (MOC3021 + triac)** | **GPIO 32** | bornera → resistencia → pata 1 del MOC3021; pata 2 del MOC → GND del ESP32 |
 | **Microswitch de puerta** | **GPIO 33** | una pata a **3.3V**, la otra a GPIO 33 + **10 kΩ de GPIO 33 a GND** |
-| **Ventilador 12 V (2N2222A)** | **GPIO 27** | 330 Ω → base; 10 kΩ base a GND; emisor a GND; colector al (−) del ventilador (ver «Ventilador») |
-| (libre) | GPIO 35 | |
+| (libres) | GPIO 25, 26, 27, 35 | |
 
 - **Focos:** GPIO 32 en **HIGH** enciende el LED del MOC3021, que dispara el BTA12-600B. Circuito de potencia en serie: A1 → focos (bornera 2) → 220 V (bornera 3) → microswitch de seguridad (bornera 4) → A2. En el `.ino`: `RELE_ACTIVO_EN HIGH`.
 - **Puerta:** microswitch presionado (puerta cerrada) = GPIO 33 en **HIGH**. La resistencia de 10 kΩ a GND es obligatoria: sin ella el pin queda "al aire" con la puerta abierta. Si un cable se corta, el pin queda en LOW = "puerta abierta" y los focos no encienden (falla segura). Usa **3.3 V, nunca 5 V**: los GPIO del ESP32 no aguantan 5 V. En el `.ino`: `PUERTA_CERRADA_EN HIGH`.
 - **Doble protección:** el microswitch 1 avisa al ESP32; el microswitch 2 corta físicamente los 220 V de los focos al abrir la puerta, aunque el ESP32 falle.
 - **Microswitch (final de carrera):** usa los terminales **COM** y **NO** (normalmente abierto): conduce solo cuando la puerta lo presiona. Igual para el microswitch de 220 V.
-- **Alimentación:** el ESP32 se alimenta **por USB desde la computadora**. Del pin **VIN** (≈4.7 V con USB) sale la alimentación del LM35. El **GND del ESP32 se une al GND de la fuente** de 12 V (necesario para el 2N2222A del ventilador). **No conectes el L7805 a VIN** mientras se use el USB. La PC debe estar encendida y sin suspender el USB; si corta la energía, el ESP32 se reinicia con los focos apagados.
+- **Alimentación:** el ESP32 se alimenta **por USB desde la computadora**. Del pin **VIN** (≈4.7 V con USB) sale la alimentación del LM35. **No conectes el L7805 a VIN** mientras se use el USB. La PC debe estar encendida y sin suspender el USB; si corta la energía, el ESP32 se reinicia con los focos apagados.
 - **¿Tiene que estar siempre conectado?** El ESP32 debe estar alimentado para usar el equipo; la PC no. Sin PC ni celular queda en reposo seguro, pero no hay forma de iniciar un ciclo (no hay botón físico; GPIO 35 queda libre para agregarlo). Un ciclo en curso sigue aunque se apague la PC. El historial y el CSV solo se guardan con la app de la PC abierta.
 
 ### Pines por marca de la placa (ESP32 DevKit 30 pines)
@@ -49,52 +50,22 @@ El equipo **no tiene pantalla (LCD)**: todo se ve en la PC y en el celular.
 | D32 | bornera → 150 Ω → pata 1 del MOC3021 (pata 2 a GND) |
 | D33 | microswitch 1 (COM/NO) + 10 kΩ a GND |
 | D34 | OUT del LM35 |
-| D27 | 330 Ω → base del 2N2222A (ventilador de 12 V) |
 | 3V3 | otra pata del microswitch 1 |
 | VIN | ≈5 V del USB: +Vs del LM35 |
-| GND | GND común: fuente de 12 V, LM35, MOC3021, emisor del 2N2222A y la resistencia de 10 kΩ |
-| D25, D26, D35 | Libres |
+| GND | GND común: LM35, MOC3021 y la resistencia de 10 kΩ |
+| D25, D26, D27, D35 | Libres |
 
 Potencia: MOC pata 6 → 330–360 Ω → A2 · MOC pata 4 → G · A1 → focos (bornera 2) → 220 V (bornera 3) → microswitch 2 (bornera 4) → A2. Snubber recomendado en paralelo con el triac (A1–A2): 39–100 Ω + 10–47 nF X2 275 V AC.
 
 > **SEGURIDAD:** los focos UV-C dañan ojos y piel. El ESP32 apaga los focos al abrir la puerta, pero la protección principal debe ser además un **interruptor de seguridad de puerta en serie con la alimentación de los focos** (corta la energía físicamente, sin depender del software). El triac y el microswitch de 220 V deben estar dimensionados para la corriente y el voltaje de los focos; deja la parte de red eléctrica a una persona calificada.
 
-## Ventilador de 12 V (velocidad por temperatura)
+## Ventilador (no instalado)
 
-**Conexión** (el 2N2222A trabaja como interruptor del lado de GND):
-
-```
-+12 V ──┬───────────── (+) ventilador
-        │                    │
-   1N4007 (banda a +12 V)    │
-        │                    │
-        └───────────── (−) ventilador
-                             │
-                       colector (C)
-D27 ──[330 Ω]──┬──── base (B)      2N2222A
-               │     emisor (E) ── GND
-            [10 kΩ]
-               │
-              GND
-```
-
-- **330 Ω** en la base: con 3.3 V da ~7.5 mA, suficiente para saturar el 2N2222A con los ~0.25 A del ventilador (con 1 kΩ no satura y se calienta).
-- **10 kΩ** de base a GND: mantiene el ventilador apagado mientras el ESP32 arranca.
-- **1N4007** en paralelo con el ventilador, **banda (cátodo) hacia +12 V**: protege al transistor del pico del motor al cortar.
-- **GND común:** el GND de los 12 V y el del ESP32 deben estar unidos (salen de la misma fuente).
-- 2N2222A (TO-92, cara plana hacia ti, patas abajo): **E – B – C** de izquierda a derecha. Algunas versiones (P2N2222A) vienen al revés, **C – B – E**: revisa la hoja de datos de tu transistor.
-- Ventilador de 2 cables: rojo = (+), negro = (−). Si tiene 3 cables, el amarillo (tacómetro) queda sin conectar.
-
-**Funcionamiento** (temperatura mostrada, PWM de 25 kHz):
-
-| Temperatura | Ventilador |
-|---|---|
-| < 30 °C | Apagado (se apaga al bajar de 28 °C) |
-| 30 → 45 °C | De 40 % a 100 % |
-| ≥ 45 °C | 100 % |
-| Sobrecalentamiento o falla del sensor | 100 % |
-
-Al arrancar desde parado gira al 100 % medio segundo para vencer la inercia. La velocidad aparece en la PC, en el celular y en la línea `D` (último campo, en %). Los valores se cambian en el `.ino` (`VENT_T_ENCENDER`, `VENT_T_MAXIMO`, `VENT_MIN_PCT`).
+El equipo **no tiene ventilador**. El firmware conserva el control por temperatura **desactivado**
+(`USAR_VENTILADOR 0` en el `.ino`), así GPIO 27 queda libre y la línea `D` manda siempre `0` en el
+último campo. Si algún día se agrega uno de 12 V: GPIO 27 → 330 Ω → base de un 2N2222A (10 kΩ de base
+a GND, emisor a GND, colector al (−) del ventilador, 1N4007 en paralelo), GND del ESP32 unido al de la
+fuente, y poner `USAR_VENTILADOR 1`.
 
 ## Exportar lecturas (CSV)
 
