@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIOCLEANER · Cámara de desinfección UV-C</title>
+<meta name="description" content="BIOCLEANER: cámara de desinfección UV-C con control por ESP32, alarmas de temperatura y puerta, registro de ciclos y control desde la PC o el celular.">
+<meta property="og:title" content="BIOCLEANER · Cámara de desinfección UV-C">
+<meta property="og:description" content="Cámara de desinfección UV-C con doble interbloqueo de puerta, control de temperatura y registro de ciclos.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%239C8CFF'/%3E%3Cpath d='M24 15v18M15 24h18' stroke='%230B1222' stroke-width='5.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6FB}
+a{color:#4B32E0}a:hover{color:#3420B8}
+h1,h2,h3{text-wrap:balance}
+p{text-wrap:pretty}
+</style>
+<style>html{scroll-behavior:smooth}</style>
+</head>
+<body>
+<div style="font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif; color: #0E1526; background: #F4F6FB">
+
+<!-- NAV -->
+<header style="background: #0B1222; color: #E7EAF3">
+<div style="max-width: 1200px; margin: 0 auto; padding: 18px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px">
+<a href="#" aria-label="BIOCLEANER, inicio" style="display: flex; align-items: center; gap: 12px; text-decoration: none">
+<svg width="40" height="40" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect width="48" height="48" rx="13" fill="#9C8CFF"/><path d="M24 15v18M15 24h18" stroke="#0B1222" stroke-width="5.5" stroke-linecap="round"/><path d="M12.5 12.5l3.2 3.2M35.5 12.5l-3.2 3.2M12.5 35.5l3.2-3.2M35.5 35.5l-3.2-3.2" stroke="#0B1222" stroke-width="2.6" stroke-linecap="round"/></svg>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 21px; letter-spacing: 1.5px; line-height: 1"><span style="font-weight: 500; color: #9C8CFF">BIO</span><span style="font-weight: 700; color: #FFFFFF">CLEANER</span></span>
+<span style="font-size: 10px; font-weight: 600; letter-spacing: 2.6px; color: #8A93AD">DESINFECCIÓN UV-C</span>
+</div>
+</a>
+<nav style="display: flex; flex-wrap: wrap; align-items: center; gap: 24px; font-size: 15px">
+<a href="#detalles" style="color: #C9CFDE; text-decoration: none">Detalles técnicos</a>
+<a href="#componentes" style="color: #C9CFDE; text-decoration: none">Componentes</a>
+<a href="#consumo" style="color: #C9CFDE; text-decoration: none">Consumo</a>
+<a href="#comparativa" style="color: #C9CFDE; text-decoration: none">Comparativa</a>
+<a href="#seguridad" style="color: #C9CFDE; text-decoration: none">Seguridad</a>
+<a href="#cotizar" style="background: #9C8CFF; color: #0B1222; text-decoration: none; font-weight: 600; padding: 12px 18px; border-radius: 10px">Solicitar cotización</a>
+</nav>
+</div>
+</header>
+
+<!-- HERO -->
+<section style="background: #0B1222; color: #E7EAF3; border-top: 1px solid #1B2540">
+<div style="max-width: 1200px; margin: 0 auto; padding: 72px 32px 88px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 56px; align-items: center">
+<div style="display: flex; flex-direction: column; gap: 24px">
+<span style="align-self: flex-start; font-size: 13px; font-weight: 600; letter-spacing: 2px; color: #9C8CFF; border: 1px solid #3B3577; padding: 8px 14px; border-radius: 999px">DESINFECCIÓN UV-C · HOSPITALES Y LABORATORIOS</span>
+<h1 style="margin: 0; font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 72px; line-height: 1; letter-spacing: -1px"><span style="font-weight: 500; color: #9C8CFF">BIO</span><span style="font-weight: 700; color: #FFFFFF">CLEANER</span></h1>
+<p style="margin: 0; font-size: 22px; line-height: 1.45; color: #C9CFDE; max-width: 560px">Cámara de desinfección por luz ultravioleta C para instrumental médico no crítico. Desinfecta en seco, sin calor y sin químicos, con ciclos temporizados y doble interbloqueo de puerta.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px">
+<a href="#cotizar" style="background: #9C8CFF; color: #0B1222; text-decoration: none; font-weight: 700; font-size: 17px; padding: 16px 26px; border-radius: 12px">Solicitar cotización</a>
+<a href="#detalles" style="color: #E7EAF3; text-decoration: none; font-weight: 600; font-size: 17px; padding: 16px 26px; border-radius: 12px; border: 1px solid #3A4562">Ver detalles técnicos</a>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; margin-top: 20px">
+<div style="border: 1px solid #243052; border-radius: 14px; padding: 16px"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700">10 · 15 · 20</div><div style="font-size: 14px; color: #A9B1C6; margin-top: 4px">minutos por ciclo, o de 1 a 120</div></div>
+<div style="border: 1px solid #243052; border-radius: 14px; padding: 16px"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700">2</div><div style="font-size: 14px; color: #A9B1C6; margin-top: 4px">interbloqueos de puerta, software y físico</div></div>
+<div style="border: 1px solid #243052; border-radius: 14px; padding: 16px"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700">≈ <span data-v="potCiclo"></span> W</div><div style="font-size: 14px; color: #A9B1C6; margin-top: 4px">de consumo durante un ciclo</div></div>
+</div>
+</div>
+<!-- Ilustración del equipo -->
+<div style="display: flex; justify-content: center">
+<svg role="img" aria-label="Ilustración de la cámara BIOCLEANER con la puerta abierta y dos tubos UV-C" width="100%" viewBox="0 0 520 420" style="max-width: 520px">
+<rect x="40" y="60" width="380" height="300" rx="18" fill="#121C33" stroke="#3A4562" stroke-width="3"/>
+<rect x="66" y="86" width="328" height="248" rx="10" fill="#0E1830" stroke="#2A3656" stroke-width="2"/>
+<rect x="92" y="108" width="276" height="16" rx="8" fill="#B9AEFF"/>
+<rect x="92" y="296" width="276" height="16" rx="8" fill="#B9AEFF"/>
+<rect x="92" y="108" width="276" height="16" rx="8" fill="none" stroke="#9C8CFF" stroke-width="10" opacity="0.18"/>
+<rect x="92" y="296" width="276" height="16" rx="8" fill="none" stroke="#9C8CFF" stroke-width="10" opacity="0.18"/>
+<path d="M120 210h220" stroke="#4A5578" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 10"/>
+<rect x="150" y="184" width="70" height="34" rx="6" fill="none" stroke="#7F8AA8" stroke-width="2.5"/>
+<path d="M246 214l22-26 22 26" fill="none" stroke="#7F8AA8" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M420 74l70 22v236l-70 22" fill="#161F38" stroke="#3A4562" stroke-width="3" stroke-linejoin="round"/>
+<rect x="440" y="196" width="10" height="44" rx="5" fill="#3A4562"/>
+<circle cx="410" cy="342" r="7" fill="#2DD4BF"/>
+<rect x="60" y="370" width="60" height="10" rx="5" fill="#243052"/>
+<rect x="340" y="370" width="60" height="10" rx="5" fill="#243052"/>
+<text x="230" y="40" text-anchor="middle" fill="#7F8AA8" font-family="Inter, sans-serif" font-size="14" letter-spacing="2">GABINETE METÁLICO CERRADO</text>
+</svg>
+</div>
+</div>
+</section>
+
+<!-- PROBLEMA / BENEFICIOS -->
+<section style="max-width: 1200px; margin: 0 auto; padding: 88px 32px 40px">
+<div style="display: flex; flex-direction: column; gap: 14px; max-width: 760px">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: 2px; color: #4B32E0">POR QUÉ BIOCLEANER</span>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 42px; line-height: 1.1">El instrumental que no soporta la autoclave también necesita desinfectarse</h2>
+<p style="margin: 0; font-size: 18px; line-height: 1.6; color: #475069">Parte del instrumental médico no crítico no se puede lavar, sumergir ni esterilizar con calor: el agua y los químicos lo deterioran. Se limpia a mano, de forma irregular, y pasa de un paciente a otro como foco de contaminación cruzada. BIOCLEANER lo desinfecta con luz UV-C en una cámara cerrada y automatizada.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 18px; margin-top: 40px">
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4B32E0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/><circle cx="12" cy="12" r="3"/></svg>
+<h3 style="margin: 0; font-size: 19px">En seco y sin calor</h3>
+<p style="margin: 0; font-size: 15.5px; line-height: 1.55; color: #475069">Apto para materiales sensibles a la humedad y la temperatura. No moja, no calienta, no deja residuos.</p>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4B32E0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>
+<h3 style="margin: 0; font-size: 19px">Ciclos cortos y exactos</h3>
+<p style="margin: 0; font-size: 15.5px; line-height: 1.55; color: #475069">10, 15 o 20 minutos con un toque, o cualquier duración de 1 a 120 minutos. El equipo controla el tiempo de exposición por sí solo.</p>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4B32E0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg>
+<h3 style="margin: 0; font-size: 19px">Protege al operador</h3>
+<p style="margin: 0; font-size: 15.5px; line-height: 1.55; color: #475069">Si se abre la puerta, la luz se apaga al instante. Un segundo interruptor corta la energía de los focos aunque falle la electrónica.</p>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4B32E0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15l3-3 3 2 4-5"/></svg>
+<h3 style="margin: 0; font-size: 19px">Todo queda registrado</h3>
+<p style="margin: 0; font-size: 15.5px; line-height: 1.55; color: #475069">Cada ciclo se guarda con fecha, duración, temperatura máxima y resultado. Historial y lecturas exportables a Excel.</p>
+</div>
+</div>
+</section>
+
+<!-- CÓMO FUNCIONA -->
+<section style="max-width: 1200px; margin: 0 auto; padding: 48px 32px">
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 20px; padding: 40px">
+<h2 style="margin: 0 0 28px; font-family: 'Space Grotesk', sans-serif; font-size: 32px">Cómo funciona</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 8px"><span style="font-family: 'Space Grotesk', sans-serif; font-size: 34px; font-weight: 700; color: #4B32E0">01</span><h3 style="margin: 0; font-size: 18px">Carga y cierra</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Coloca el instrumental en la cámara y cierra la puerta. Con la puerta abierta el equipo no deja iniciar.</p></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><span style="font-family: 'Space Grotesk', sans-serif; font-size: 34px; font-weight: 700; color: #4B32E0">02</span><h3 style="margin: 0; font-size: 18px">Elige el ciclo</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Desde la computadora o desde el celular, conectado a la red WiFi propia del equipo.</p></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><span style="font-family: 'Space Grotesk', sans-serif; font-size: 34px; font-weight: 700; color: #4B32E0">03</span><h3 style="margin: 0; font-size: 18px">Desinfección vigilada</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Los focos UV-C se encienden, el tiempo corre y el equipo vigila la puerta y la temperatura en todo momento.</p></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><span style="font-family: 'Space Grotesk', sans-serif; font-size: 34px; font-weight: 700; color: #4B32E0">04</span><h3 style="margin: 0; font-size: 18px">Listo y registrado</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Al terminar, los focos se apagan solos y el ciclo queda guardado en el historial.</p></div>
+</div>
+</div>
+</section>
+
+<!-- DETALLES TÉCNICOS -->
+<section id="detalles" style="max-width: 1200px; margin: 0 auto; padding: 48px 32px">
+<div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: 2px; color: #4B32E0">DETALLES TÉCNICOS</span>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 38px">Especificaciones</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(500px, 100%), 1fr)); gap: 18px">
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; overflow: hidden">
+<div style="padding: 16px 22px; background: #0B1222; color: #E7EAF3; font-weight: 600; font-size: 15px; letter-spacing: 1px">DESINFECCIÓN Y OPERACIÓN</div>
+<dl style="margin: 0; display: grid; grid-template-columns: minmax(150px, 40%) 1fr; font-size: 15px">
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Fuente germicida</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Tubos UV-C germicidas de 30 cm, ≈ 8 W cada uno</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Cantidad de focos</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">[CONFIRMAR CANTIDAD]</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Ciclos</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">10, 15 y 20 min predefinidos · programable de 1 a 120 min</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Dosis germicida</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Dosis = irradiancia × tiempo, ajustada con la duración del ciclo</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Gabinete</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Metálico, cerrado, con reflexión interna · medidas [CONFIRMAR]</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Ventilación</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Forzada, 12 V, velocidad según temperatura · 40–100 % entre 30 y 45 °C</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Temperatura</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Monitoreo continuo · alarma desde 50 °C, rearme bajo 45 °C</dd>
+<dt style="padding: 13px 22px; color: #5A6380">Mantenimiento</dt><dd style="margin: 0; padding: 13px 22px; font-weight: 500">Aviso a las 1000 h de focos o a los 6 meses</dd>
+</dl>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; overflow: hidden">
+<div style="padding: 16px 22px; background: #0B1222; color: #E7EAF3; font-weight: 600; font-size: 15px; letter-spacing: 1px">ELECTRÓNICA Y CONECTIVIDAD</div>
+<dl style="margin: 0; display: grid; grid-template-columns: minmax(150px, 40%) 1fr; font-size: 15px">
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Alimentación</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">220 V AC · 50 Hz, con interruptor general</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Control</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Microcontrolador ESP32 · la seguridad no depende de la PC</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Conmutación de focos</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Optotriac aislado + triac de 12 A / 600 V</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Computadora</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Cable USB-C · comunicación y alimentación del control</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Celular</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Red WiFi propia del equipo · página de control sin instalar apps</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Software</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Interfaz de escritorio con acceso por usuario y contraseña</dd>
+<dt style="padding: 13px 22px; color: #5A6380; border-bottom: 1px solid #EEF1F7">Registro</dt><dd style="margin: 0; padding: 13px 22px; border-bottom: 1px solid #EEF1F7; font-weight: 500">Últimos 60 ciclos en el equipo + base de datos en la PC</dd>
+<dt style="padding: 13px 22px; color: #5A6380">Alarmas</dt><dd style="margin: 0; padding: 13px 22px; font-weight: 500">Sonoras en PC y celular: puerta, sobrecalentamiento, falla de sensor</dd>
+</dl>
+</div>
+</div>
+</section>
+
+<!-- COMPONENTES -->
+<section id="componentes" style="max-width: 1200px; margin: 0 auto; padding: 48px 32px">
+<div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: 2px; color: #4B32E0">COMPONENTES</span>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 38px">Lo que hay dentro</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px">
+
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px">
+<span style="align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0B6B5F; background: #E3F6F2; padding: 5px 10px; border-radius: 999px">CONTROL</span>
+<h3 style="margin: 4px 0 0; font-size: 18px">Microcontrolador ESP32</h3>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Controla el ciclo, los interbloqueos, las alarmas y el registro. Crea la red WiFi del equipo.</p>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px">
+<span style="align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0B6B5F; background: #E3F6F2; padding: 5px 10px; border-radius: 999px">DESINFECCIÓN</span>
+<h3 style="margin: 4px 0 0; font-size: 18px">Tubos UV-C germicidas de 30 cm</h3>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Lámparas de ≈ 8 W que emiten la luz ultravioleta C que inactiva bacterias, hongos y virus.</p>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px">
+<span style="align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0B6B5F; background: #E3F6F2; padding: 5px 10px; border-radius: 999px">POTENCIA</span>
+<h3 style="margin: 4px 0 0; font-size: 18px">Optotriac MOC3021</h3>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Aísla la electrónica de control de la red de 220 V y dispara el triac.</p>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px">
+<span style="align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0B6B5F; background: #E3F6F2; padding: 5px 10px; border-radius: 999px">POTENCIA</span>
+<h3 style="margin: 4px 0 0; font-size: 18px">Triac BTA12-600B</h3>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Enciende y apaga los focos a 220 V. Soporta 12 A y 600 V.</p>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px">
+<span style="align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0B6B5F; background: #E3F6F2; padding: 5px 10px; border-radius: 999px">SENSOR</span>
+<h3 style="margin: 4px 0 0; font-size: 18px">Sensor de temperatura LM35</h3>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Mide la temperatura de la cámara: 10 mV por °C. Activa la alarma y el ventilador.</p>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px">
+<span style="align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0B6B5F; background: #E3F6F2; padding: 5px 10px; border-radius: 999px">SEGURIDAD</span>
+<h3 style="margin: 4px 0 0; font-size: 18px">2 finales de carrera</h3>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Uno avisa al control que la puerta se abrió; el otro corta los 220 V de los focos.</p>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px">
+<span style="align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0B6B5F; background: #E3F6F2; padding: 5px 10px; border-radius: 999px">VENTILACIÓN</span>
+<h3 style="margin: 4px 0 0; font-size: 18px">Ventilador 12 V + 2N2222A</h3>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Extrae el aire de la cámara con velocidad regulada por PWM según la temperatura.</p>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px">
+<span style="align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0B6B5F; background: #E3F6F2; padding: 5px 10px; border-radius: 999px">ENERGÍA</span>
+<h3 style="margin: 4px 0 0; font-size: 18px">Fuente lineal propia +12 V / +5 V</h3>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Transformador 220/12 V, puente rectificador, filtros de 2200 µF, reguladores L7812 y L7805 y fusibles.</p>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px">
+<span style="align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0B6B5F; background: #E3F6F2; padding: 5px 10px; border-radius: 999px">ESTRUCTURA</span>
+<h3 style="margin: 4px 0 0; font-size: 18px">Gabinete metálico</h3>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Cámara cerrada que contiene la luz UV-C y refleja la radiación hacia el instrumental.</p>
+</div>
+
+</div>
+</section>
+
+<!-- CONSUMO -->
+<section id="consumo" style="max-width: 1200px; margin: 0 auto; padding: 48px 32px">
+<div style="background: #0B1222; color: #E7EAF3; border-radius: 22px; padding: 44px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 44px">
+<div style="display: flex; flex-direction: column; gap: 22px">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: 2px; color: #9C8CFF">CONSUMO ELÉCTRICO</span>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 38px; line-height: 1.1">Cuánta energía gasta</h2>
+<p style="margin: 0; font-size: 16px; line-height: 1.6; color: #C9CFDE">Calcula el consumo según cuántos focos tenga tu equipo y cuánto dure cada ciclo.</p>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span style="font-size: 14px; font-weight: 600; color: #A9B1C6">Focos UV-C de 8 W</span>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+
+<button type="button" data-key="focos" data-val="1" aria-pressed="false" style="min-height: 44px; padding: 10px 18px; border-radius: 10px; font: 600 15px Inter, sans-serif; cursor: pointer; border: 1px solid #3A4562; background: transparent; color: #E7EAF3">1 foco</button>
+
+<button type="button" data-key="focos" data-val="2" aria-pressed="false" style="min-height: 44px; padding: 10px 18px; border-radius: 10px; font: 600 15px Inter, sans-serif; cursor: pointer; border: 1px solid #3A4562; background: transparent; color: #E7EAF3">2 focos</button>
+
+<button type="button" data-key="focos" data-val="3" aria-pressed="false" style="min-height: 44px; padding: 10px 18px; border-radius: 10px; font: 600 15px Inter, sans-serif; cursor: pointer; border: 1px solid #3A4562; background: transparent; color: #E7EAF3">3 focos</button>
+
+<button type="button" data-key="focos" data-val="4" aria-pressed="false" style="min-height: 44px; padding: 10px 18px; border-radius: 10px; font: 600 15px Inter, sans-serif; cursor: pointer; border: 1px solid #3A4562; background: transparent; color: #E7EAF3">4 focos</button>
+
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span style="font-size: 14px; font-weight: 600; color: #A9B1C6">Duración de cada ciclo</span>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+
+<button type="button" data-key="min" data-val="10" aria-pressed="false" style="min-height: 44px; padding: 10px 18px; border-radius: 10px; font: 600 15px Inter, sans-serif; cursor: pointer; border: 1px solid #3A4562; background: transparent; color: #E7EAF3">10 min</button>
+
+<button type="button" data-key="min" data-val="15" aria-pressed="false" style="min-height: 44px; padding: 10px 18px; border-radius: 10px; font: 600 15px Inter, sans-serif; cursor: pointer; border: 1px solid #3A4562; background: transparent; color: #E7EAF3">15 min</button>
+
+<button type="button" data-key="min" data-val="20" aria-pressed="false" style="min-height: 44px; padding: 10px 18px; border-radius: 10px; font: 600 15px Inter, sans-serif; cursor: pointer; border: 1px solid #3A4562; background: transparent; color: #E7EAF3">20 min</button>
+
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+<div style="background: #121C33; border: 1px solid #243052; border-radius: 16px; padding: 20px"><div style="font-size: 14px; color: #A9B1C6">Potencia en ciclo</div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700; margin-top: 6px"><span data-v="potCiclo"></span> W</div></div>
+<div style="background: #121C33; border: 1px solid #243052; border-radius: 16px; padding: 20px"><div style="font-size: 14px; color: #A9B1C6">Corriente a 220 V</div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700; margin-top: 6px">≈ <span data-v="corriente"></span> A</div></div>
+<div style="background: #121C33; border: 1px solid #243052; border-radius: 16px; padding: 20px"><div style="font-size: 14px; color: #A9B1C6">Energía por hora de uso</div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700; margin-top: 6px"><span data-v="whHora"></span> Wh</div></div>
+<div style="background: #121C33; border: 1px solid #243052; border-radius: 16px; padding: 20px"><div style="font-size: 14px; color: #A9B1C6">Por ciclo</div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700; margin-top: 6px"><span data-v="whCiclo"></span> Wh</div></div>
+</div>
+<div style="background: #9C8CFF; color: #0B1222; border-radius: 16px; padding: 22px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px">
+<span style="font-size: 16px; font-weight: 600">En reposo, sin ciclo</span>
+<span style="font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700">≈ 1,5 W</span>
+</div>
+<p style="margin: 0; font-size: 13.5px; line-height: 1.6; color: #A9B1C6">Estimación: cada foco de 8 W consume ≈ 10 W con su balasto; ventilador, fuente y control suman ≈ 4,5 W. Con balasto electromagnético la corriente puede llegar al doble por su factor de potencia. Para el valor exacto, mide con un medidor de energía.</p>
+</div>
+</div>
+</section>
+
+<!-- COMPARATIVA -->
+<section id="comparativa" style="max-width: 1200px; margin: 0 auto; padding: 48px 32px">
+<div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; max-width: 780px">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: 2px; color: #4B32E0">COMPARATIVA</span>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 38px; line-height: 1.1">BIOCLEANER frente a otras cámaras UV-C</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #475069">Consume poco, como un gabinete de mesa, pero suma control de temperatura, doble interbloqueo, registro de cada ciclo y control desde la computadora o el celular.</p>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 16px; margin-bottom: 18px">
+<h3 style="margin: 0; font-size: 18px">Potencia eléctrica</h3>
+
+<div style="display: grid; grid-template-columns: minmax(150px, 260px) 1fr 70px; gap: 16px; align-items: center">
+<span style="font-size: 15px; font-weight: 500">Esterilizador UV de salón</span>
+<div style="height: 18px; background: #EEF1F7; border-radius: 9px; overflow: hidden"><div style="height: 100%; width: 4.4%; min-width: 6px; background: #7F8AA8; border-radius: 9px"></div></div>
+<span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 700; text-align: right">8 W</span>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(150px, 260px) 1fr 70px; gap: 16px; align-items: center">
+<span style="font-size: 15px; font-weight: 500">Gabinete UV-C de mesa</span>
+<div style="height: 18px; background: #EEF1F7; border-radius: 9px; overflow: hidden"><div style="height: 100%; width: 11.1%; min-width: 6px; background: #7F8AA8; border-radius: 9px"></div></div>
+<span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 700; text-align: right">20 W</span>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(150px, 260px) 1fr 70px; gap: 16px; align-items: center">
+<span style="font-size: 15px; font-weight: 500">BIOCLEANER · 2 focos</span>
+<div style="height: 18px; background: #EEF1F7; border-radius: 9px; overflow: hidden"><div style="height: 100%; width: 13.6%; min-width: 6px; background: #4B32E0; border-radius: 9px"></div></div>
+<span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 700; text-align: right">24,5 W</span>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(150px, 260px) 1fr 70px; gap: 16px; align-items: center">
+<span style="font-size: 15px; font-weight: 500">Gabinete UV-C de laboratorio</span>
+<div style="height: 18px; background: #EEF1F7; border-radius: 9px; overflow: hidden"><div style="height: 100%; width: 100%; min-width: 6px; background: #7F8AA8; border-radius: 9px"></div></div>
+<span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 700; text-align: right">180 W</span>
+</div>
+
+</div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; overflow-x: auto">
+<table style="width: 100%; min-width: 860px; border-collapse: collapse; font-size: 15px">
+<thead>
+<tr style="text-align: left">
+<th scope="col" style="padding: 16px 20px; background: #F4F6FB; color: #5A6380; font-weight: 600; width: 22%">Característica</th>
+<th scope="col" style="padding: 16px 20px; background: #4B32E0; color: #FFFFFF; font-weight: 700">BIOCLEANER</th>
+<th scope="col" style="padding: 16px 20px; background: #F4F6FB; font-weight: 600">Esterilizador UV de salón</th>
+<th scope="col" style="padding: 16px 20px; background: #F4F6FB; font-weight: 600">Gabinete UV-C de mesa</th>
+<th scope="col" style="padding: 16px 20px; background: #F4F6FB; font-weight: 600">Cámara UV-C médica certificada</th>
+</tr>
+</thead>
+<tbody>
+<tr><th scope="row" style="padding: 14px 20px; text-align: left; font-weight: 500; color: #5A6380; border-top: 1px solid #EEF1F7">Potencia</th><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; background: #F3F0FF; font-weight: 600">≈ 24,5 W con 2 focos</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">8 W</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">20 W</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td></tr>
+<tr><th scope="row" style="padding: 14px 20px; text-align: left; font-weight: 500; color: #5A6380; border-top: 1px solid #EEF1F7">Duración del ciclo</th><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; background: #F3F0FF; font-weight: 600">10, 15, 20 min o de 1 a 120 min</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Temporizador, 5 min por defecto</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Temporizador hasta 30 min</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Ciclo fijo de 25 s</td></tr>
+<tr><th scope="row" style="padding: 14px 20px; text-align: left; font-weight: 500; color: #5A6380; border-top: 1px solid #EEF1F7">Apaga la luz al abrir</th><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; background: #F3F0FF; font-weight: 600">Sí, doble: control + corte físico de 220 V</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Según el modelo</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Sí</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Sí</td></tr>
+<tr><th scope="row" style="padding: 14px 20px; text-align: left; font-weight: 500; color: #5A6380; border-top: 1px solid #EEF1F7">Temperatura y alarma</th><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; background: #F3F0FF; font-weight: 600">Sí, alarma desde 50 °C</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td></tr>
+<tr><th scope="row" style="padding: 14px 20px; text-align: left; font-weight: 500; color: #5A6380; border-top: 1px solid #EEF1F7">Ventilación forzada</th><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; background: #F3F0FF; font-weight: 600">Sí, según temperatura</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td></tr>
+<tr><th scope="row" style="padding: 14px 20px; text-align: left; font-weight: 500; color: #5A6380; border-top: 1px solid #EEF1F7">Control remoto</th><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; background: #F3F0FF; font-weight: 600">Computadora y celular</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Botones en el equipo</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Botones en el equipo</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Botones en el equipo</td></tr>
+<tr><th scope="row" style="padding: 14px 20px; text-align: left; font-weight: 500; color: #5A6380; border-top: 1px solid #EEF1F7">Registro de ciclos</th><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; background: #F3F0FF; font-weight: 600">Sí, con fecha, resultado y temperatura máxima</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">No</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">No</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td></tr>
+<tr><th scope="row" style="padding: 14px 20px; text-align: left; font-weight: 500; color: #5A6380; border-top: 1px solid #EEF1F7">Aviso de mantenimiento</th><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; background: #F3F0FF; font-weight: 600">Sí, por horas de focos o tiempo</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">No</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">No</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td></tr>
+<tr><th scope="row" style="padding: 14px 20px; text-align: left; font-weight: 500; color: #5A6380; border-top: 1px solid #EEF1F7">Certificación médica</th><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; background: #F3F0FF; font-weight: 600">En prueba</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">No, uso en belleza</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7; color: #5A6380">No indicado</td><td style="padding: 14px 20px; border-top: 1px solid #EEF1F7">Sí, CE clase IIa</td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin: 14px 0 0; font-size: 13px; line-height: 1.6; color: #5A6380">Datos de fichas técnicas públicas: esterilizador de salón tipo JY-500, gabinete de mesa tipo Supertek CH12040S, cámara médica UV Smart D25 y gabinete de laboratorio Hönle DC600. «No indicado» = la ficha no lo menciona. BIOCLEANER: estimación con 2 focos de 8 W.</p>
+</section>
+
+<!-- SEGURIDAD -->
+<section id="seguridad" style="max-width: 1200px; margin: 0 auto; padding: 48px 32px">
+<div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: 2px; color: #4B32E0">SEGURIDAD</span>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 38px">Diseñado para que la luz UV-C nunca alcance al operador</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px">
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 18px">Doble interbloqueo de puerta</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Un final de carrera avisa al control y pausa el ciclo; otro, en serie con los 220 V, corta físicamente la energía de los focos al abrir.</p></div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 18px">Apagado en milisegundos</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Al abrir la puerta, los focos se apagan en el siguiente paso por cero de la red: como máximo 10 ms.</p></div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 18px">Falla segura</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Si se corta un cable del sensor de puerta o falla el sensor de temperatura, el equipo lo trata como peligro y mantiene los focos apagados.</p></div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 18px">Nunca se reanuda solo</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Tras abrir la puerta o una alarma, el ciclo queda en pausa hasta que alguien decide continuar o apagar.</p></div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 18px">Aislamiento eléctrico</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">El control trabaja a 3,3 V y está separado de la red de 220 V por un optoacoplador.</p></div>
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 18px">Acceso protegido</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #475069">Historial, ajustes y mantenimiento piden usuario y contraseña; borrar el historial la vuelve a pedir.</p></div>
+</div>
+</section>
+
+<!-- COTIZAR -->
+<section id="cotizar" style="max-width: 1200px; margin: 0 auto; padding: 48px 32px 96px">
+<div style="background: #FFFFFF; border: 1px solid #DDE2EE; border-radius: 22px; padding: 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 36px; align-items: center">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 40px; line-height: 1.1">Lleva BIOCLEANER a tu hospital o laboratorio</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #475069">Escríbenos y te enviamos una cotización con instalación y capacitación.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<a href="https://wa.me/59160793270?text=Hola%2C%20quiero%20una%20cotizaci%C3%B3n%20de%20BIOCLEANER" style="background: #4B32E0; color: #FFFFFF; text-decoration: none; font-weight: 700; font-size: 18px; padding: 18px 24px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 10px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 7.8 19.6z"/><path d="M9 9.5c.4 2.2 2.3 4.2 4.5 4.6l1.2-1.2 2 1-.4 1.6c-3.7.4-7.6-3.4-7.3-7.3l1.6-.4 1 2z"/></svg>Cotizar por WhatsApp · +591 607 93270</a>
+<a href="mailto:vpj1260@gmail.com?subject=Cotizaci%C3%B3n%20BIOCLEANER" style="color: #4B32E0; text-decoration: none; font-weight: 700; font-size: 17px; padding: 16px 24px; border-radius: 12px; border: 1.5px solid #4B32E0; display: flex; align-items: center; justify-content: center; gap: 10px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>vpj1260@gmail.com</a>
+</div>
+</div>
+</section>
+
+<footer style="background: #0B1222; color: #A9B1C6">
+<div style="max-width: 1200px; margin: 0 auto; padding: 28px 32px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 14px">
+<div style="display: flex; align-items: center; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect width="48" height="48" rx="13" fill="#9C8CFF"/><path d="M24 15v18M15 24h18" stroke="#0B1222" stroke-width="5.5" stroke-linecap="round"/><path d="M12.5 12.5l3.2 3.2M35.5 12.5l-3.2 3.2M12.5 35.5l3.2-3.2M35.5 35.5l-3.2-3.2" stroke="#0B1222" stroke-width="2.6" stroke-linecap="round"/></svg>
+<span style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; letter-spacing: 1.5px"><span style="font-weight: 500; color: #9C8CFF">BIO</span><span style="font-weight: 700; color: #FFFFFF">CLEANER</span></span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: center">
+<a href="https://wa.me/59160793270" style="color: #C9CFDE">WhatsApp +591 607 93270</a>
+<a href="mailto:vpj1260@gmail.com" style="color: #C9CFDE">vpj1260@gmail.com</a>
+<span>Santa Cruz, Bolivia · 2026</span>
+</div>
+</div>
+</footer>
+</div>
+<script>
+(function(){
+  var s={focos:2,min:15};
+  function fmt(v,d){return v.toFixed(d).replace('.',',');}
+  function render(){
+    var pot=s.focos*10+4.5, amps=(s.focos*10+3.5)/220;
+    var v={potCiclo:fmt(pot,1),corriente:fmt(amps,2),whHora:fmt(pot,1),whCiclo:fmt(pot*s.min/60,1)};
+    document.querySelectorAll('[data-v]').forEach(function(e){e.textContent=v[e.getAttribute('data-v')];});
+    document.querySelectorAll('button[data-key]').forEach(function(b){
+      var on=s[b.dataset.key]===+b.dataset.val;
+      b.style.background=on?'#9C8CFF':'transparent';
+      b.style.color=on?'#0B1222':'#E7EAF3';
+      b.style.borderColor=on?'#9C8CFF':'#3A4562';
+      b.setAttribute('aria-pressed',on?'true':'false');
+    });
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('button[data-key]'); if(!b)return;
+    s[b.dataset.key]=+b.dataset.val; render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>
