@@ -28,6 +28,15 @@
     El mismo protocolo de texto sirve en los dos caminos (y en el Monitor Serie para pruebas).
     La página web corre en su propia tarea: aunque un celular sea lento, no frena el loop de seguridad.
 
+  REGISTRO DE CICLOS
+    Cada ciclo (iniciado desde la PC o desde el celular) queda guardado en la memoria interna del
+    ESP32: los últimos REG_MAX ciclos, aunque nadie tenga la interfaz abierta y aunque se corte la
+    energía. La interfaz de la PC los descarga al conectarse y al terminar cada ciclo (LOG:<desde>)
+    y los guarda en equipo.db. El ESP32 no tiene reloj: la fecha la aportan la PC o el celular
+    (TIME:<epoch>); si un ciclo ocurre sin que ninguno haya dado la hora, queda "sin fecha".
+      resultado: 1 completado, 2 detenido, 3 interrumpido (corte de energía o reinicio)
+      origen:    1 PC por USB, 2 PC por WiFi, 3 celular / navegador
+
   ALARMAS (suenan en el celular y en la PC que tengan la interfaz abierta)
     - Sobrecalentamiento: temperatura >= TEMP_ALARMA_C. Se normaliza al bajar de TEMP_REARME_C.
     - Falla del sensor de temperatura: lectura imposible del LM35 (desconectado o en corto).
@@ -57,12 +66,17 @@
           alarma: 0 = ninguna, 1 = sobrecalentamiento, 2 = falla del sensor de temperatura
       E,DONE,<seg_con_focos>  |  E,STOP,<seg_con_focos>                fin de ciclo
       E,DOOR,<restante_s>                                              se abrió la puerta con un ciclo activo
+      L,<n>,<inicio>,<fin>,<min>,<seg_focos>,<resultado>,<aperturas>,<origen>,<tmax_x10>,<alarma>
+      L,END,<ultimo_n>,<id_equipo>                                     respuesta a LOG:<desde>
+          registro de ciclos guardado en el ESP32 (ver "REGISTRO DE CICLOS")
       OK,<cmd> | ERR,<DOOR|BUSY|STATE|ARG|ALARM|CMD> | PONG
     PC -> ESP32
       START:<min>   inicia un ciclo (1-120 min), solo si está listo y la puerta está cerrada
       CONTINUE      reanuda el ciclo (solo con la puerta cerrada y en espera)
       STOP          apaga el ciclo
       MUTE          silencia la alarma actual (vuelve a sonar si aparece otra)
+      TIME:<epoch>  fecha y hora local (segundos desde 1970). La mandan la PC y el celular.
+      LOG:<desde>   envía los ciclos registrados con número mayor que <desde> (LOG:0 = todos)
       PING | STATUS | BASE:23.0 | BASE:OFF | HORAS:<seg> | NEXT:<seg> | ALERT:0|1
     Web (celular): GET /  ·  GET /api/estado (JSON)  ·  POST /api/cmd  c=START:<min>|CONTINUE|STOP|MUTE
 */
@@ -173,6 +187,11 @@ bool     calor           = false;
 int      lecturasMalas   = 0, lecturasBuenas = 0;
 bool     sensorFalla     = false;
 uint32_t avisosPuerta    = 0;            // veces que se abrió la puerta con un ciclo activo
+// Origen de la orden que se está ejecutando (para el registro de ciclos)
+#define ORIGEN_USB   1
+#define ORIGEN_WIFI  2
+#define ORIGEN_WEB   3
+uint8_t  origenOrden     = 0;
 uint8_t  ventPct         = 0;            // velocidad del ventilador (%); siempre 0 sin ventilador
 uint32_t ventArranqueHasta = 0;
 
@@ -285,19 +304,142 @@ void ventIniciar() {}             // sin ventilador: GPIO 27 sin usar
 void actualizarVentilador() {}
 #endif
 
+// ---------------------------------------------------------------
+// REGISTRO DE CICLOS (memoria interna, Preferences/NVS)
+#define REG_MAX 60
+#define RES_EN_CURSO     0
+#define RES_COMPLETADO   1
+#define RES_DETENIDO     2
+#define RES_INTERRUMPIDO 3
+
+struct RegCiclo {          // 32 bytes
+  uint32_t n;              // número de ciclo (1, 2, 3...; nunca se repite en este equipo)
+  uint32_t inicio, fin;    // fecha local en segundos desde 1970 (0 = sin fecha)
+  uint32_t t0, t1;         // segundos desde el arranque del ESP32 (para poner la fecha después)
+  uint16_t arranque;       // número de arranque del ESP32 en que ocurrió
+  uint16_t minutos;
+  uint16_t segFocos;       // segundos reales con los focos encendidos
+  uint8_t  resultado, aperturas, origen, alarma;
+  int16_t  tmax10;         // temperatura máxima del ciclo x 10
+};
+
+RegCiclo registro[REG_MAX];
+uint32_t regUltimo = 0;          // número del último ciclo registrado
+uint32_t idEquipo = 0;           // identifica a este ESP32 (para no mezclar registros)
+uint16_t arranqueActual = 0;
+int      regActivo = -1;         // posición del ciclo en curso dentro de `registro`
+int64_t  relojBase = 0;          // epoch local - segundos desde el arranque (0 = sin hora)
+volatile uint32_t horaWebPendiente = 0;   // hora que mandó el celular (la aplica el loop)
+
+uint32_t segArranque() { return millis() / 1000; }
+uint32_t ahoraEpoch() { return relojBase ? (uint32_t)(relojBase + segArranque()) : 0; }
+
+void regGuardar() { prefs.putBytes("reg", registro, sizeof(registro)); }
+
+void regCargar() {
+  memset(registro, 0, sizeof(registro));
+  if (prefs.getBytesLength("reg") == sizeof(registro)) prefs.getBytes("reg", registro, sizeof(registro));
+  regUltimo = prefs.getUInt("regn", 0);
+  idEquipo = prefs.getUInt("uid", 0);
+  if (idEquipo == 0) {
+    idEquipo = esp_random() | 1u;
+    prefs.putUInt("uid", idEquipo);
+  }
+  arranqueActual = (uint16_t)(prefs.getUInt("boot", 0) + 1);
+  prefs.putUInt("boot", arranqueActual);
+  bool cambio = false;
+  for (int i = 0; i < REG_MAX; i++) {    // ciclos que quedaron "en curso": se cortó la energía
+    if (registro[i].n && registro[i].resultado == RES_EN_CURSO) {
+      registro[i].resultado = RES_INTERRUMPIDO;
+      cambio = true;
+    }
+  }
+  if (cambio) regGuardar();
+}
+
+// Con la hora conocida, completa las fechas de los ciclos de este arranque que no la tenían
+void ponerHora(uint32_t epoch) {
+  if (epoch < 1600000000UL) return;      // hora no válida
+  relojBase = (int64_t)epoch - segArranque();
+  bool cambio = false;
+  for (int i = 0; i < REG_MAX; i++) {
+    RegCiclo &r = registro[i];
+    if (!r.n || r.arranque != arranqueActual) continue;
+    if (!r.inicio) { r.inicio = (uint32_t)(relojBase + r.t0); cambio = true; }
+    if (!r.fin && r.resultado != RES_EN_CURSO) { r.fin = (uint32_t)(relojBase + r.t1); cambio = true; }
+  }
+  if (cambio) regGuardar();
+}
+
+void regInicio(uint32_t totalS) {
+  int pos = (int)(regUltimo % REG_MAX);  // se sobrescribe el más antiguo
+  RegCiclo &r = registro[pos];
+  memset(&r, 0, sizeof(r));
+  r.n = ++regUltimo;
+  r.t0 = segArranque();
+  r.inicio = ahoraEpoch();
+  r.arranque = arranqueActual;
+  r.minutos = (uint16_t)(totalS / 60);
+  r.origen = origenOrden;
+  r.tmax10 = (int16_t)lroundf(tempFiltrada * 10);
+  r.resultado = RES_EN_CURSO;
+  regActivo = pos;
+  prefs.putUInt("regn", regUltimo);
+  regGuardar();
+}
+
+void regFin(uint8_t resultado, uint32_t segFocos) {
+  if (regActivo < 0) return;
+  RegCiclo &r = registro[regActivo];
+  r.resultado = resultado;
+  r.segFocos = (uint16_t)(segFocos > 65535 ? 65535 : segFocos);
+  r.t1 = segArranque();
+  r.fin = ahoraEpoch();
+  regActivo = -1;
+  regGuardar();
+}
+
+// Mientras hay un ciclo: temperatura máxima y alarmas (en RAM; se guardan al terminar)
+void regSeguir() {
+  if (regActivo < 0) return;
+  RegCiclo &r = registro[regActivo];
+  int16_t t = (int16_t)lroundf(tempFiltrada * 10);
+  if (t > r.tmax10) r.tmax10 = t;
+  if (alarma != AL_NINGUNA) r.alarma = alarma;
+}
+
+void regEnviar(uint32_t desde) {
+  for (uint32_t n = desde + 1; n <= regUltimo; n++) {
+    if (regUltimo - n >= REG_MAX) continue;          // ya se sobrescribió
+    const RegCiclo &r = registro[(n - 1) % REG_MAX];
+    if (r.n != n || r.resultado == RES_EN_CURSO) continue;
+    emitirf("L,%lu,%lu,%lu,%u,%u,%u,%u,%u,%d,%u", (unsigned long)r.n, (unsigned long)r.inicio,
+            (unsigned long)r.fin, r.minutos, r.segFocos, r.resultado, r.aperturas, r.origen,
+            (int)r.tmax10, r.alarma);
+  }
+  emitirf("L,END,%lu,%lu", (unsigned long)regUltimo, (unsigned long)idEquipo);
+}
+
 // Avisos de fin de ciclo. Siempre salen ANTES del siguiente "S" que muestra el nuevo estado.
 void atenderEventos() {
   Evento e;
   while (ctl.sacarEvento(e)) {
-    if (e.tipo == EV_FIN_COMPLETO) emitirf("E,DONE,%lu", (unsigned long)e.b);
-    else if (e.tipo == EV_FIN_DETENIDO) emitirf("E,STOP,%lu", (unsigned long)e.b);
-    else if (e.tipo == EV_PUERTA_ABIERTA && e.b == 1) {   // aviso de 2 s en el celular y la PC
+    if (e.tipo == EV_INICIO) regInicio(e.a);
+    else if (e.tipo == EV_FIN_COMPLETO) {
+      regFin(RES_COMPLETADO, e.b);
+      emitirf("E,DONE,%lu", (unsigned long)e.b);
+    } else if (e.tipo == EV_FIN_DETENIDO) {
+      regFin(RES_DETENIDO, e.b);
+      emitirf("E,STOP,%lu", (unsigned long)e.b);
+    } else if (e.tipo == EV_PUERTA_ABIERTA && e.b == 1) {   // aviso de 2 s en el celular y la PC
       avisosPuerta++;
+      if (regActivo >= 0 && registro[regActivo].aperturas < 255) registro[regActivo].aperturas++;
       emitirf("E,DOOR,%lu", (unsigned long)e.a);
     }
     enviarYa = true;
   }
 }
+
 
 void enviarEstadoSiToca() {
   static int ultEstado = -1, ultAlarma = -1;
@@ -491,6 +633,11 @@ void procesarComando(char* c, char* out, size_t n_out) {
   } else if (!strcasecmp(c, "MUTE")) {
     if (alarma != AL_NINGUNA) silenciada = true;
     RESP("OK,MUTE");
+  } else if (!strncasecmp(c, "TIME:", 5)) {
+    ponerHora(strtoul(c + 5, NULL, 10));
+    RESP("OK,TIME");
+  } else if (!strncasecmp(c, "LOG:", 4)) {
+    regEnviar(strtoul(c + 4, NULL, 10));
   } else {
     RESP("ERR,CMD");
   }
@@ -510,6 +657,7 @@ void alimentar(Linea &L, char c) {
     if (L.n > 0) {
       L.b[L.n] = 0;
       L.n = 0;
+      origenOrden = (&L == &lineaSerie) ? ORIGEN_USB : ORIGEN_WIFI;
       procesarYEmitir(L.b);
     }
   } else if (L.n < sizeof(L.b) - 1) {
@@ -589,6 +737,7 @@ void atenderOrdenesWeb() {
   OrdenWeb o;
   while (colaOrdenes && xQueueReceive(colaOrdenes, &o, 0) == pdTRUE) {
     RespuestaWeb r;
+    origenOrden = ORIGEN_WEB;
     procesarComando(o.t, r.t, sizeof(r.t));
     if (r.t[0]) Serial.println(r.t);
     xQueueSend(colaRespuestas, &r, 0);
@@ -601,6 +750,7 @@ void webPagina() {
 }
 
 void webEstado() {
+  if (web.hasArg("t")) horaWebPendiente = strtoul(web.arg("t").c_str(), NULL, 10);   // hora del celular
   Instantanea f;
   portENTER_CRITICAL(&muxWeb);
   f = foto;
@@ -682,6 +832,7 @@ void setup() {
   ctl.focosS      = prefs.getUInt("focos", 0);
   proximoMantS    = prefs.getUInt("next", 0);
   ultimoGuardadoS = ctl.focosS;
+  regCargar();
 
   lcdLinea(0, "Iniciando...");
   lcdLinea(1, "Creando WiFi...");
@@ -733,6 +884,11 @@ void loop() {
   leerSerie();
   atenderRed();
   atenderOrdenesWeb();
+  if (horaWebPendiente) {
+    uint32_t h = horaWebPendiente;
+    horaWebPendiente = 0;
+    ponerHora(h);
+  }
   aplicarRele();
 
   // 3) Avisos, memoria, pantalla y temperatura
@@ -741,6 +897,7 @@ void loop() {
   enviarEstadoSiToca();
   actualizarLCDSiToca();
   muestrear();
+  regSeguir();
   actualizarVentilador();
   actualizarFoto();
 }

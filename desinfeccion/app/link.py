@@ -66,6 +66,24 @@ def parsear_linea(linea):
                     "silenciada": partes[7].strip() == "1" if len(partes) > 7 else False,
                 },
             )
+        if tag == "L" and len(partes) >= 3 and partes[1] == "END":
+            return ("registro_fin", {"ultimo": int(partes[2]), "equipo": int(partes[3]) if len(partes) > 3 else 0})
+        if tag == "L" and len(partes) >= 11:
+            return (
+                "registro",
+                {
+                    "n": int(partes[1]),
+                    "inicio": int(partes[2]),
+                    "fin": int(partes[3]),
+                    "minutos": int(partes[4]),
+                    "segundos": int(partes[5]),
+                    "resultado": int(partes[6]),
+                    "aperturas": int(partes[7]),
+                    "origen": int(partes[8]),
+                    "temp_max": int(partes[9]) / 10.0,
+                    "alarma": int(partes[10]),
+                },
+            )
         if tag == "E" and len(partes) >= 2:
             seg = int(partes[2]) if len(partes) > 2 else 0
             return ("evento", {"tipo": partes[1].strip(), "seg": seg})

@@ -91,6 +91,12 @@ int main(int argc, char** argv) {
       else if (l.rfind("mv ", 0) == 0) mock_mv = (uint32_t)atoi(l.c_str() + 3);
       else if (l == "rele") { printf("RELE %d\n", mock_pin_out[RELE_PIN] == NIVEL_ON ? 1 : 0); fflush(stdout); }
       else if (l == "lcd") { printf("LCD [%.16s] [%.16s]\n", mock_lcd[0], mock_lcd[1]); fflush(stdout); }
+      else if (l.rfind("web ", 0) == 0) {          // orden desde el "celular" (página web)
+        mock_al_esperar = [] { loop(); };
+        std::string r = mock_peticion(web, HTTP_POST, "/api/cmd", l.c_str() + 4);
+        mock_al_esperar = nullptr;
+        printf("WEB %s\n", r.c_str()); fflush(stdout);
+      }
       else if (l == "quit") return 0;
     }
 

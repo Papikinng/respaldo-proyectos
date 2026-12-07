@@ -80,6 +80,8 @@ button:disabled{opacity:.45;cursor:default}
 const $=id=>document.getElementById(id);
 let S=null,ultN=null,ok=false,fallos=0,ctx=null,sonidoListo=false,pitandoHasta=0,ultAlarma=0;
 const ERR={DOOR:"Cierra la puerta primero.",BUSY:"Ya hay un ciclo en curso.",STATE:"No se puede en este momento.",ARG:"Duración no válida (1 a 120 min).",ALARM:"Hay una alarma activa: espera a que se normalice."};
+// hora local del celular (segundos desde 1970): el ESP32 no tiene reloj y la usa para fechar los ciclos
+function horaLocal(){const d=new Date();return Math.floor(d.getTime()/1000)-d.getTimezoneOffset()*60}
 function mmss(s){s=Math.max(0,s|0);return String(s/60|0).padStart(2,"0")+":"+String(s%60).padStart(2,"0")}
 function audio(){if(!ctx){const A=window.AudioContext||window.webkitAudioContext;if(!A)return null;ctx=new A()}if(ctx.state==="suspended")ctx.resume();return ctx}
 function tono(f,ms,cuando){const c=audio();if(!c||c.state!=="running")return;const o=c.createOscillator(),g=c.createGain();o.type="square";o.frequency.value=f;
@@ -122,7 +124,7 @@ function pintar(){
 }
 async function pedir(){
  try{const c=new AbortController(),t=setTimeout(()=>c.abort(),2500);
-  const r=await fetch("/api/estado",{cache:"no-store",signal:c.signal});clearTimeout(t);
+  const r=await fetch("/api/estado?t="+horaLocal(),{cache:"no-store",signal:c.signal});clearTimeout(t);
   const d=await r.json();
   if(ultN!==null&&d.n>ultN)pitidoPuerta();
   if(d.a&&!ultAlarma)pitandoHasta=0;

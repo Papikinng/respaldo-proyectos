@@ -18,7 +18,7 @@ import matplotlib.dates as mdates
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
-from database import FMT, Database
+from database import FMT, Database, epoch_local
 from link import ACTIVOS, AL_CALOR, AL_NINGUNA, AL_SENSOR, E_ALARMA, E_CICLO, E_ESPERA, E_LISTO, E_PUERTA, WIFI_SSID, crear_enlace, es_ip
 
 # La base de datos queda junto a app.py, sin importar desde qué carpeta se ejecute
@@ -356,6 +356,11 @@ class App(ctk.CTk):
         self.alarma = AL_NINGUNA
         self.silenciada = False
         self.sonido = Sonido(self.bell)
+        # Registro de ciclos del ESP32: None = aún no se sabe, True = el firmware lo tiene,
+        # False = firmware antiguo (entonces la PC registra los ciclos que ve, como antes)
+        self.esp_registro = None
+        self._registro_buffer = []
+        self._registro_pedido_t = 0.0
 
         self._handshake_hecho = False
         self._alerta_enviada = None
@@ -1005,7 +1010,7 @@ class App(ctk.CTk):
         ch.grid(row=1, column=0, sticky="nsew")
         marco = ctk.CTkFrame(ch, fg_color="transparent")
         marco.pack(fill="both", expand=True, padx=14, pady=(10, 14))
-        cols = ("fecha", "prog", "efectivo", "aperturas", "resultado")
+        cols = ("fecha", "prog", "efectivo", "aperturas", "tmax", "origen", "resultado")
         self.tabla_ciclos = ttk.Treeview(marco, columns=cols, show="headings", selectmode="browse")
         self._preparar_tabla(self.tabla_ciclos)
         for col, texto, ancho in (
@@ -1013,6 +1018,8 @@ class App(ctk.CTk):
             ("prog", "Programado", 100),
             ("efectivo", "Focos encendidos", 130),
             ("aperturas", "Aperturas de puerta", 140),
+            ("tmax", "Temp. máx.", 90),
+            ("origen", "Origen", 100),
             ("resultado", "Resultado", 120),
         ):
             self.tabla_ciclos.heading(col, text=texto, anchor="w")
@@ -1034,7 +1041,15 @@ class App(ctk.CTk):
             self.tabla_ciclos.insert(
                 "",
                 "end",
-                values=(f["inicio"], f"{f['minutos']} min", mmss(f["segundos"]), f["aperturas"], res),
+                values=(
+                    f["inicio"],
+                    f"{f['minutos']} min",
+                    mmss(f["segundos"]),
+                    f["aperturas"],
+                    f"{f['temp_max']:.1f} °C" if f["temp_max"] is not None else "—",
+                    f["origen"] or "PC",
+                    res + (f" · {f['alarma']}" if f["alarma"] and f["alarma"] != "Ninguna" else ""),
+                ),
                 tags=("impar" if i % 2 else "par", color),
             )
 
@@ -1312,6 +1327,8 @@ class App(ctk.CTk):
         self.enlace_ok = False
         self._handshake_hecho = False
         self._alerta_enviada = None
+        self.esp_registro = None
+        self._registro_buffer = []
         self.link = crear_enlace(host, puerto)
         self.link.start()
         self._t_ultimo_dato = time.time()
@@ -1321,7 +1338,7 @@ class App(ctk.CTk):
         self._refrescar_control()
 
     def _desconectar(self, motivo=None):
-        if self.ciclo_id:
+        if self.ciclo_id:   # solo con firmware sin registro propio
             self._cerrar_registro_ciclo("Interrumpido", max(0, self.duracion - self.restante))
         if self.link:
             self.link.stop()
@@ -1366,7 +1383,16 @@ class App(ctk.CTk):
                         self._on_estado(contenido)
                     elif tipo == "evento":
                         self._on_evento(contenido)
+                    elif tipo == "registro":
+                        self._marcar_vivo()
+                        self._registro_buffer.append(contenido)
+                    elif tipo == "registro_fin":
+                        self._marcar_vivo()
+                        self._on_registro_fin(contenido)
                     elif tipo == "err":
+                        if contenido.strip() == "ERR,CMD" and self.esp_registro is None and self._registro_pedido_t:
+                            self._sin_registro_esp()   # firmware antiguo: no conoce LOG ni TIME
+                            continue
                         self._msg(MENSAJES_ERR.get(contenido.strip(), f"El equipo respondió: {contenido}"), "warn")
                     elif tipo == "status":
                         if not self.enlace_ok:
@@ -1377,6 +1403,8 @@ class App(ctk.CTk):
                         self._on_perdido(contenido)
             except queue.Empty:
                 pass
+            if self.esp_registro is None and self._registro_pedido_t and time.time() - self._registro_pedido_t > 5:
+                self._sin_registro_esp()
             if (
                 self.link
                 and self.enlace_ok
@@ -1436,8 +1464,13 @@ class App(ctk.CTk):
             elif alarma_prev is not None and alarma_prev != AL_NINGUNA:
                 self._msg("La alarma de temperatura se normalizó.", "ok")
 
-        # Registro del ciclo en la base de datos (las aperturas de puerta se cuentan con el aviso E,DOOR)
-        if self.estado in ACTIVOS and prev in (None, E_LISTO) and not self.ciclo_id:
+        # Registro del ciclo en la base de datos.
+        # Con el firmware actual lo guarda el propio ESP32 (también los del celular) y la PC lo descarga
+        # (LOG:). Solo con un firmware antiguo, sin registro propio, la PC anota lo que ve.
+        if self.esp_registro is not False:
+            if prev in ACTIVOS and self.estado == E_LISTO:
+                self._pedir_registro()
+        elif self.estado in ACTIVOS and prev in (None, E_LISTO) and not self.ciclo_id:
             self.ciclo_id = self.db.iniciar_ciclo(self.ciclo_min or round(self.duracion / 60))
             self.ciclo_aperturas = 0
         elif self.estado == E_LISTO and self.ciclo_id:
@@ -1453,6 +1486,11 @@ class App(ctk.CTk):
             if self.ciclo_id:
                 self.ciclo_aperturas += 1
             return
+        if ev["tipo"] in ("DONE", "STOP") and self.esp_registro is not False:
+            if ev["tipo"] == "DONE":
+                self._msg("Ciclo completado.", "ok")
+            self._pedir_registro()
+            return
         if ev["tipo"] not in ("DONE", "STOP") or not self.ciclo_id:
             return
         if ev["tipo"] == "DONE":
@@ -1460,6 +1498,40 @@ class App(ctk.CTk):
             self._msg("Ciclo completado.", "ok")
         else:
             self._cerrar_registro_ciclo("Detenido", ev["seg"])
+
+    # ------------------------------------------------ registro de ciclos del ESP32
+    def _pedir_registro(self):
+        """Pide al ESP32 los ciclos que la base todavía no tiene."""
+        if not self.link:
+            return
+        equipo = self.db.get("esp_equipo", int)
+        desde = self.db.ultimo_registro_esp(equipo) if equipo else 0
+        self._registro_buffer = []
+        self._registro_pedido_t = time.time()
+        self._enviar(f"LOG:{desde}")
+
+    def _on_registro_fin(self, d):
+        equipo = d["equipo"]
+        if equipo and self.db.get("esp_equipo") != str(equipo):
+            self.db.set("esp_equipo", equipo)     # ESP32 nuevo o reemplazado: sus ciclos no se mezclan
+        nuevos = 0
+        for r in self._registro_buffer:
+            self.db.importar_ciclo_esp(equipo, r)
+            nuevos += 1
+        self._registro_buffer = []
+        self._registro_pedido_t = 0.0
+        self.esp_registro = True
+        if nuevos:
+            self._refrescar_ciclos()
+
+    def _sin_registro_esp(self):
+        """Firmware antiguo: la PC vuelve a registrar los ciclos que ve."""
+        self.esp_registro = False
+        self._registro_pedido_t = 0.0
+        self._registro_buffer = []
+        if self.estado in ACTIVOS and not self.ciclo_id:
+            self.ciclo_id = self.db.iniciar_ciclo(self.ciclo_min or round(self.duracion / 60))
+            self.ciclo_aperturas = 0
 
     def _cerrar_registro_ciclo(self, resultado, segundos):
         self.db.cerrar_ciclo(self.ciclo_id, segundos, self.ciclo_aperturas, resultado)
@@ -1486,6 +1558,8 @@ class App(ctk.CTk):
                     self._enviar(f"HORAS:{int(guardado)}")
                     seg = int(guardado)
             self._enviar_config()
+            self._enviar(f"TIME:{epoch_local()}")   # el ESP32 no tiene reloj: le da fecha a sus ciclos
+            self._pedir_registro()                   # ciclos hechos sin la PC (p. ej. desde el celular)
             self._set_estado("Conectado", "ok")
             self._msg("")
 
@@ -1674,8 +1748,9 @@ class App(ctk.CTk):
     def _cerrar(self):
         if self._ciclo_activo() and not messagebox.askyesno(
             "Ciclo en curso",
-            "Hay un ciclo activo. El equipo lo seguirá controlando por su cuenta, "
-            "pero ya no se registrará aquí.\n\n¿Cerrar de todos modos?",
+            "Hay un ciclo activo. El equipo lo seguirá controlando por su cuenta "
+            "y lo guardará en su memoria: se agregará al historial la próxima vez que abras la interfaz."
+            "\n\n¿Cerrar de todos modos?",
         ):
             return
         self._vivo = False

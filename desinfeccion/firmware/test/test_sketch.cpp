@@ -312,6 +312,75 @@ int main() {
     mock_al_esperar = nullptr;
   }
 
+  // ---- Registro de ciclos en la memoria del ESP32 (PC por USB/WiFi y celular, con y sin hora)
+  {
+    mock_al_esperar = [] { una_vuelta(); };
+    mock_mv = 300; puerta(false); paso(500);
+    CHECK(idEquipo != 0 && arranqueActual >= 1);
+    uint32_t base = regUltimo;
+    // a) ciclo SIN hora conocida, iniciado desde la PC por WiFi y detenido
+    relojBase = 0;
+    cl->tx.clear();
+    enviar("START:3");
+    CHECK(rele_on() && regActivo >= 0 && registro[regActivo].origen == ORIGEN_WIFI);
+    esperar(65000);
+    enviar("STOP");
+    CHECK(regUltimo == base + 1 && regActivo < 0);
+    const RegCiclo &a = registro[(base) % REG_MAX];
+    CHECK(a.resultado == RES_DETENIDO && a.minutos == 3 && a.segFocos >= 64 && a.segFocos <= 66 && a.inicio == 0 && a.fin == 0);
+    // b) llega la hora (como la manda la PC): se completa la fecha del ciclo anterior
+    enviar("TIME:1796650000");
+    CHECK(tiene(cl->tx, "OK,TIME") && relojBase != 0);
+    CHECK(a.inicio != 0 && a.fin > a.inicio && a.fin - a.inicio >= 64 && a.fin - a.inicio <= 67);
+    // c) ciclo desde el CELULAR, con aperturas de puerta, hasta completarse
+    std::string r = mock_peticion(web, HTTP_POST, "/api/cmd", "START:1");
+    CHECK(tiene(r, "\"ok\":true"));
+    CHECK(registro[regActivo].origen == ORIGEN_WEB && registro[regActivo].inicio != 0);
+    puerta(true); paso(200); puerta(false); paso(500);
+    mock_peticion(web, HTTP_POST, "/api/cmd", "CONTINUE");
+    mock_mv = 330; esperar(70000);                       // termina el minuto
+    CHECK(ctl.estado == E_REPOSO && regUltimo == base + 2);
+    const RegCiclo &b = registro[(base + 1) % REG_MAX];
+    CHECK(b.resultado == RES_COMPLETADO && b.aperturas == 1 && b.tmax10 > 230 && b.segFocos >= 59 && b.segFocos <= 61);
+    // d) la PC pide el registro: llegan los 2 ciclos y la marca de fin
+    cl->tx.clear();
+    enviar(("LOG:" + std::to_string(base)).c_str());
+    std::string la = "L," + std::to_string(base + 1) + ",";
+    std::string lb = "L," + std::to_string(base + 2) + ",";
+    CHECK(tiene(cl->tx, la.c_str()) && tiene(cl->tx, lb.c_str()));
+    CHECK(tiene(cl->tx, ("L,END," + std::to_string(base + 2) + "," + std::to_string(idEquipo)).c_str()));
+    cl->tx.clear();
+    enviar(("LOG:" + std::to_string(base + 2)).c_str());     // nada nuevo
+    CHECK(!tiene(cl->tx, la.c_str()) && tiene(cl->tx, "L,END,"));
+    // e) el celular da la hora al pedir el estado
+    relojBase = 0;
+    mock_peticion(web, HTTP_GET, "/api/estado", nullptr, "1796660000");
+    paso(20);
+    CHECK(ahoraEpoch() >= 1796660000UL && ahoraEpoch() < 1796660010UL);
+    // f) ciclo en curso al cortarse la energía: al arrancar queda "interrumpido"
+    mock_mv = 300; esperar(3000);
+    enviar("START:5");
+    CHECK(rele_on());
+    uint32_t nCorte = regUltimo;
+    uint16_t arr = arranqueActual;
+    mock_al_esperar = nullptr;
+    ctl = ControlCiclo();
+    regActivo = -1; relojBase = 0;
+    setup();                                          // vuelve la energía
+    CHECK(!rele_on() && arranqueActual == arr + 1 && regUltimo == nCorte);
+    CHECK(registro[(nCorte - 1) % REG_MAX].resultado == RES_INTERRUMPIDO);
+    // g) el anillo conserva los últimos REG_MAX ciclos
+    mock_al_esperar = [] { una_vuelta(); };
+    for (int i = 0; i < REG_MAX + 5; i++) { mock_peticion(web, HTTP_POST, "/api/cmd", "START:1"); paso(20); mock_peticion(web, HTTP_POST, "/api/cmd", "STOP"); paso(20); }
+    cl->tx.clear();
+    enviar("LOG:0");
+    int lineas = 0; size_t pos = 0;
+    while ((pos = cl->tx.find("\nL,", pos)) != std::string::npos) { lineas++; pos++; }
+    if (empieza(cl->tx, "L,")) lineas++;
+    CHECK(lineas == REG_MAX + 1);                     // REG_MAX ciclos + L,END
+    mock_al_esperar = nullptr;
+  }
+
   // ---- Reinicio del equipo: arranca con focos apagados y conserva las horas
   uint32_t guardadas = Preferences::nvs()["focos"];
   ctl = ControlCiclo();

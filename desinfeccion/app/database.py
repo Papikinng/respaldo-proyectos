@@ -21,6 +21,7 @@ DEFAULTS = {
     "guardar_cada_s": "10",       # cada cuántos segundos se guarda una lectura
     "esp_host": "USB",            # USB (cable, busca el puerto solo), un puerto (COM5) o la IP 192.168.4.1
     "esp_port": "5000",
+    "esp_equipo": "0",            # id del ESP32 cuyo registro de ciclos se descarga (0 = aún ninguno)
 }
 
 
@@ -44,6 +45,22 @@ ESTADOS_CSV = {
     4: "Ciclo en pausa: alarma",
 }
 ALARMAS_CSV = {0: "Ninguna", 1: "Sobrecalentamiento", 2: "Falla del sensor"}
+
+# ---------------- registro de ciclos del ESP32 ----------------
+SIN_FECHA = "Sin fecha"
+RESULTADOS_ESP = {1: "Completado", 2: "Detenido", 3: "Interrumpido"}
+ORIGENES_ESP = {1: "PC (USB)", 2: "PC (WiFi)", 3: "Celular"}
+
+
+def _fecha_local(epoch):
+    """El ESP32 guarda la hora LOCAL como segundos desde 1970: se convierte sin zona horaria."""
+    return (datetime(1970, 1, 1) + timedelta(seconds=int(epoch))).strftime(FMT)
+
+
+def epoch_local(ahora=None):
+    """Hora local actual como segundos desde 1970 (lo que se manda al ESP32 con TIME:)."""
+    ahora = ahora or datetime.now()
+    return int((ahora - datetime(1970, 1, 1)).total_seconds())
 
 
 def _num(valor, decimales):
@@ -150,6 +167,14 @@ class Database:
                 valor = ahora
             c.execute("INSERT OR IGNORE INTO config(clave, valor) VALUES (?, ?)", (clave, valor))
 
+        # Migración: ciclos que vienen del registro del ESP32 (también los iniciados desde el celular)
+        cols = {f["name"] for f in c.execute("PRAGMA table_info(ciclos)")}
+        for col, tipo in (("esp_equipo", "INTEGER"), ("esp_n", "INTEGER"), ("origen", "TEXT"),
+                          ("temp_max", "REAL"), ("alarma", "TEXT")):
+            if col not in cols:
+                c.execute(f"ALTER TABLE ciclos ADD COLUMN {col} {tipo}")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ciclos_esp ON ciclos(esp_equipo, esp_n)")
+
         # Ciclos que quedaron "en curso" porque se cerró la app: se marcan como interrumpidos
         c.execute("UPDATE ciclos SET resultado = 'Interrumpido', fin = ? WHERE resultado = 'En curso'", (ahora,))
         c.commit()
@@ -191,10 +216,46 @@ class Database:
         self.con.commit()
 
     def listar_ciclos(self, limite=500):
+        # Ordenados por fecha de inicio (los "sin fecha" al final de su tanda)
         return self.con.execute(
-            "SELECT id, inicio, fin, minutos, segundos, aperturas, resultado FROM ciclos ORDER BY id DESC LIMIT ?",
-            (limite,),
+            "SELECT id, inicio, fin, minutos, segundos, aperturas, resultado, origen, temp_max, alarma "
+            "FROM ciclos ORDER BY CASE WHEN inicio = ? THEN 1 ELSE 0 END, inicio DESC, id DESC LIMIT ?",
+            (SIN_FECHA, limite),
         ).fetchall()
+
+    # ---------------- registro de ciclos del ESP32 ----------------
+    def ultimo_registro_esp(self, equipo):
+        """Último número de ciclo del ESP32 `equipo` que ya está en la base."""
+        f = self.con.execute("SELECT MAX(esp_n) m FROM ciclos WHERE esp_equipo = ?", (int(equipo),)).fetchone()
+        return int(f["m"] or 0)
+
+    def importar_ciclo_esp(self, equipo, d):
+        """Guarda un ciclo del registro del ESP32. Si ya estaba (mismo equipo y número), lo actualiza."""
+        def fecha(epoch):
+            return _fecha_local(epoch) if epoch else None
+        inicio = fecha(d["inicio"]) or SIN_FECHA
+        fin = fecha(d["fin"])
+        self.con.execute(
+            "INSERT INTO ciclos(inicio, fin, minutos, segundos, aperturas, resultado, esp_equipo, esp_n, origen, temp_max, alarma) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(esp_equipo, esp_n) DO UPDATE SET inicio = excluded.inicio, fin = excluded.fin, "
+            "minutos = excluded.minutos, segundos = excluded.segundos, aperturas = excluded.aperturas, "
+            "resultado = excluded.resultado, origen = excluded.origen, temp_max = excluded.temp_max, alarma = excluded.alarma",
+            (
+                inicio,
+                fin,
+                int(d["minutos"]),
+                int(d["segundos"]),
+                int(d["aperturas"]),
+                RESULTADOS_ESP.get(d["resultado"], f"Desconocido ({d['resultado']})"),
+                int(equipo),
+                int(d["n"]),
+                ORIGENES_ESP.get(d["origen"], "—"),
+                d["temp_max"],
+                ALARMAS_CSV.get(d["alarma"], "Ninguna"),
+            ),
+        )
+        self.con.commit()
 
     def resumen_ciclos(self):
         f = self.con.execute(

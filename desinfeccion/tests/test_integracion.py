@@ -119,6 +119,10 @@ def main(ruta_sim):
         f = a.db.listar_ciclos()
         return f[0] if f else None
 
+    def res_db():
+        f = ciclo_db()
+        return f["resultado"] if f else None
+
     try:
         # 1) conexión y pantalla principal
         check(not a.enlace_ok and "SIN CONEXIÓN" in texto(a.lbl_banner), "antes de conectar muestra SIN CONEXIÓN")
@@ -136,7 +140,8 @@ def main(ruta_sim):
         a.iniciar_ciclo(1)
         bombear(lambda: a.estado == E_CICLO, que="inicio de ciclo")
         check(sim.rele(), "focos ENCENDIDOS durante el ciclo")
-        check(ciclo_db() is not None and ciclo_db()["resultado"] == "En curso", "ciclo registrado en la base de datos")
+        check(a.esp_registro is True, "el firmware tiene registro de ciclos propio (LOG)")
+        check(ciclo_db() is None, "el ciclo en curso aún no está en la base (se guarda al terminar, desde el ESP32)")
         check("CICLO EN CURSO" in texto(a.lbl_banner) and texto(a.chip_focos) == "ENCENDIDOS", "banner de ciclo en curso")
         check(a.btn_apagar.kw["state"] == "normal" and a.btn_ciclo[10].kw["state"] == "disabled", "durante el ciclo solo se puede apagar")
         time.sleep(0.4)
@@ -149,7 +154,6 @@ def main(ruta_sim):
         check(texto(a.chip_puerta) == "ABIERTA" and texto(a.chip_focos) == "APAGADOS", "chips puerta/focos")
         check(a.btn_continuar.kw["state"] == "disabled", "con la puerta abierta no se puede continuar")
         bombear(lambda: len(avisos_puerta) == 1, que="aviso sonoro de 2 s al abrir la puerta en pleno ciclo")
-        check(a.ciclo_aperturas == 1, "apertura contada")
         check(a.estado == E_PUERTA, "el aviso de puerta NO cierra el registro del ciclo")
         check("PUERTA ABIERTA" in sim.lcd(), "la LCD del equipo también avisa")
         rest_pausa = a.restante
@@ -174,9 +178,10 @@ def main(ruta_sim):
         check(sim.rele(), "al continuar los focos se encienden")
         bombear(lambda: a.estado == E_LISTO, timeout=15, que="fin del ciclo")
         check(not sim.rele(), "ciclo terminado: focos apagados")
-        bombear(lambda: ciclo_db()["resultado"] == "Completado", que="ciclo completado en la base de datos")
+        bombear(lambda: res_db() == "Completado", que="ciclo completado en la base de datos")
         f = ciclo_db()
         check(f["minutos"] == 1 and 55 <= f["segundos"] <= 61 and f["aperturas"] == 1, f"datos del ciclo guardados (seg={f['segundos']}, aperturas={f['aperturas']})")
+        check(f["origen"] == "PC (WiFi)" and f["temp_max"] is not None and f["inicio"][:4] >= "2026", f"origen, temperatura máxima y fecha del ciclo ({f['origen']}, {f['temp_max']}, {f['inicio']})")
         check("completado" in a.lbl_msg.kw.get("text", "").lower(), "aviso de ciclo completado")
         bombear(lambda: 55 <= a.seg_actual <= 62, que="horas de focos = segundos con focos encendidos")
         bombear(lambda: a.db.get("horas_totales_s", float) >= 55, que="horas guardadas en la base de datos")
@@ -189,7 +194,7 @@ def main(ruta_sim):
         a.apagar_ciclo()
         bombear(lambda: a.estado == E_LISTO, que="apagar ciclo")
         check(not sim.rele(), "apagar ciclo: focos apagados")
-        bombear(lambda: ciclo_db()["resultado"] == "Detenido", que="ciclo detenido en la base de datos")
+        bombear(lambda: res_db() == "Detenido", que="ciclo detenido en la base de datos")
         check(len(a.db.listar_ciclos()) == 2, "dos ciclos registrados")
 
         # 7) duraciones no válidas
@@ -239,7 +244,7 @@ def main(ruta_sim):
         check(not sim.rele(), "al normalizarse NO se reanuda solo")
         a.apagar_ciclo()
         bombear(lambda: a.estado == E_LISTO, que="apagar tras la alarma")
-        bombear(lambda: ciclo_db()["resultado"] == "Detenido", que="ciclo con alarma registrado como detenido")
+        bombear(lambda: res_db() == "Detenido", que="ciclo con alarma registrado como detenido")
 
         # 9) pérdida de enlace en pleno ciclo: el equipo sigue, la app se reengancha sin duplicar el registro
         a.iniciar_ciclo(3)
@@ -250,9 +255,27 @@ def main(ruta_sim):
         check("Sin enlace" in texto(a.lbl_conexion) and "SIN CONEXIÓN" in texto(a.lbl_banner), "avisa que no hay enlace")
         check(sim.rele(), "sin enlace el ciclo sigue en el equipo")
         bombear(lambda: a.enlace_ok and a.estado == E_CICLO, timeout=10, que="reconexión automática")
-        check(len(a.db.listar_ciclos()) == filas and ciclo_db()["resultado"] == "En curso", "no se duplica el registro al reconectar")
         a.apagar_ciclo()
         bombear(lambda: a.estado == E_LISTO, que="apagar tras reconectar")
+        bombear(lambda: len(a.db.listar_ciclos()) == filas + 1, que="ciclo con corte de enlace registrado una sola vez")
+        check(sum(1 for f in a.db.listar_ciclos() if f["minutos"] == 3) == 1, "no se duplica el registro al reconectar")
+
+        # 9b) ciclo desde el CELULAR con la interfaz de la PC cerrada: queda en el ESP32 y se descarga al volver
+        filas = len(a.db.listar_ciclos())
+        a._desconectar()
+        check(a.link is None, "PC desconectada")
+        sim.cmd("web START:1")
+        time.sleep(1.0)
+        sim.cmd("web STOP")
+        time.sleep(0.5)
+        a._conectar()
+        bombear(lambda: len(a.db.listar_ciclos()) == filas + 1, que="ciclo hecho desde el celular descargado del ESP32")
+        cel = [f for f in a.db.listar_ciclos() if f["origen"] == "Celular"]
+        check(len(cel) == 1 and cel[0]["resultado"] == "Detenido" and cel[0]["minutos"] == 1 and cel[0]["inicio"] != "Sin fecha",
+              "ciclo del celular en el historial, con fecha")
+        a._desconectar(); a._conectar()
+        bombear(lambda: a.enlace_ok and a.esp_registro is True, que="reconexión")
+        check(len(a.db.listar_ciclos()) == filas + 1, "al reconectar no se duplica el ciclo del celular")
 
         # 10) horas distintas entre equipo y base: ofrece restaurar
         a.db.guardar_horas_s(7200)
@@ -317,8 +340,10 @@ def main(ruta_sim):
 
         # 15) la app cerrada no afecta al equipo: reabrir la base conserva todo
         db2 = appmod.Database(appmod.DB_REAL)
-        res = [(f["minutos"], f["resultado"]) for f in reversed(db2.listar_ciclos())]
-        check(res == [(1, "Completado"), (2, "Detenido"), (5, "Detenido"), (3, "Detenido")], f"los ciclos siguen en la base de datos al reabrir: {res}")
+        res = sorted((f["minutos"], f["resultado"], f["origen"]) for f in db2.listar_ciclos())
+        esperado = sorted([(1, "Completado", "PC (WiFi)"), (2, "Detenido", "PC (WiFi)"), (5, "Detenido", "PC (WiFi)"),
+                           (3, "Detenido", "PC (WiFi)"), (1, "Detenido", "Celular")])
+        check(res == esperado, f"los ciclos siguen en la base de datos al reabrir: {res}")
         db2.cerrar()
 
     finally:
@@ -329,6 +354,7 @@ def main(ruta_sim):
     appmod.DB_REAL = os.path.join(tmp2, "equipo.db")
     b = appmod.App()
     b.enlace_ok = True
+    b.esp_registro = False      # firmware antiguo, sin registro propio: la PC anota lo que ve
     b._on_estado({"estado": E_CICLO, "puerta": False, "restante": 30, "duracion": 60, "min": 1})
     check(b.ciclo_id is not None, "fallback: ciclo abierto")
     b._hubo_corte = True

@@ -41,7 +41,7 @@ El equipo **no tiene pantalla (LCD) ni ventilador**: todo se ve en la PC y en el
 - **Doble protección:** el microswitch 1 avisa al ESP32; el microswitch 2 corta físicamente los 220 V de los focos al abrir la puerta, aunque el ESP32 falle.
 - **Microswitch (final de carrera):** usa los terminales **COM** y **NO** (normalmente abierto): conduce solo cuando la puerta lo presiona. Igual para el microswitch de 220 V.
 - **Alimentación:** el ESP32 se alimenta **por USB desde la computadora**. Del pin **VIN** (≈4.7 V con USB) sale la alimentación del LM35. **No conectes el L7805 a VIN** mientras se use el USB. La PC debe estar encendida y sin suspender el USB; si corta la energía, el ESP32 se reinicia con los focos apagados.
-- **¿Tiene que estar siempre conectado?** El ESP32 debe estar alimentado para usar el equipo; la PC no. Sin PC ni celular queda en reposo seguro, pero no hay forma de iniciar un ciclo (no hay botón físico; GPIO 35 queda libre para agregarlo). Un ciclo en curso sigue aunque se apague la PC. El historial y el CSV solo se guardan con la app de la PC abierta.
+- **¿Tiene que estar siempre conectado?** El ESP32 debe estar alimentado para usar el equipo; la PC no. Sin PC ni celular queda en reposo seguro, pero no hay forma de iniciar un ciclo (no hay botón físico; GPIO 35 queda libre para agregarlo). Un ciclo en curso sigue aunque se apague la PC. Los ciclos quedan guardados en el propio ESP32 y pasan al historial de la PC la próxima vez que abras la interfaz (ver «Registro de ciclos»). Las lecturas de temperatura y el CSV solo se guardan con la interfaz abierta.
 
 ### Pines por marca de la placa (ESP32 DevKit 30 pines)
 
@@ -77,7 +77,7 @@ Opciones avanzadas > Ajustes > **Exportar lecturas a CSV**. Se abre en Excel con
 2. Abre el navegador en **http://192.168.4.1**.
 3. Toca **Activar sonido** (los navegadores exigen un toque antes de poder sonar).
 
-Muestra lo mismo que la pantalla principal de la PC: cuenta regresiva, puerta, focos, temperatura, iniciar (10/15/20 min u otra duración), continuar, apagar y silenciar la alarma. Las **opciones avanzadas** (historial, mantenimiento, ajustes) siguen solo en la PC, porque la base de datos vive ahí. PC y celulares pueden estar conectados a la vez (hasta 4 dispositivos en la red del equipo). Mientras la PC esté conectada, los ciclos iniciados desde el celular también se guardan en `equipo.db`.
+Muestra lo mismo que la pantalla principal de la PC: cuenta regresiva, puerta, focos, temperatura, iniciar (10/15/20 min u otra duración), continuar, apagar y silenciar la alarma. Las **opciones avanzadas** (historial, mantenimiento, ajustes) siguen solo en la PC, porque la base de datos vive ahí. PC y celulares pueden estar conectados a la vez (hasta 4 dispositivos en la red del equipo). Los ciclos iniciados desde el celular también llegan a `equipo.db`, aunque la PC esté apagada (ver «Registro de ciclos»). La página le pasa al ESP32 la hora del celular para fechar los ciclos.
 
 Con la pantalla del celular apagada o el navegador en segundo plano, el sistema pausa la página y no suena. Para vigilar un ciclo deja la página abierta y la pantalla encendida.
 
@@ -103,7 +103,17 @@ Al normalizarse una alarma, el ciclo **no se reanuda solo**: pulsa Continuar o A
 - **Opciones avanzadas** (botón abajo a la derecha) piden usuario y contraseña: Panel (temperatura y gráfico), Ciclos (historial), Mantenimiento y Ajustes.
   - Acceso inicial: usuario **admin** · contraseña **1234**. Cámbialos en Ajustes > Acceso.
   - 5 intentos fallidos bloquean el acceso 30 segundos.
-- **Base de datos (`equipo.db`):** cada ciclo (inicio, minutos programados, segundos con focos, aperturas de puerta, resultado), lecturas de temperatura, horas de focos, mantenimientos y el acceso.
+- **Base de datos (`equipo.db`):** cada ciclo (inicio, minutos programados, segundos con focos, aperturas de puerta, temperatura máxima, origen, resultado), lecturas de temperatura, horas de focos, mantenimientos y el acceso.
+
+## Registro de ciclos
+
+La base de datos vive en la PC, pero **el ESP32 guarda su propio registro** de los últimos **60 ciclos** en su memoria interna, aunque nadie tenga la interfaz abierta y aunque se corte la energía. Así no se pierde ningún ciclo, tampoco los iniciados desde el celular.
+
+- Al **conectarse**, la interfaz de la PC le da la hora al ESP32 (`TIME:`) y le pide los ciclos que le faltan (`LOG:`). También los pide al **terminar cada ciclo**.
+- Cada ciclo trae: fecha de inicio y fin, minutos programados, segundos con focos, aperturas de puerta, **temperatura máxima**, si hubo **alarma**, **origen** (PC por USB, PC por WiFi o Celular) y resultado (**Completado**, **Detenido** o **Interrumpido**: se cortó la energía o se reinició el ESP32 en pleno ciclo).
+- **Fecha:** el ESP32 no tiene reloj. La toma de la PC al conectarse o del celular cada vez que abre la página. Si un ciclo se hace después de un corte de energía y ninguno de los dos le dio la hora, queda como **"Sin fecha"** (los demás datos sí se guardan).
+- Si se hacen más de 60 ciclos sin abrir la interfaz de la PC, los más antiguos se pierden.
+- Con un firmware antiguo (sin registro), la interfaz vuelve sola al modo anterior: anota los ciclos que ve mientras está abierta.
 
 ## Paso 1 · Cargar el firmware (Arduino IDE)
 

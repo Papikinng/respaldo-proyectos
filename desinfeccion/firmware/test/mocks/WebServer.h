@@ -21,12 +21,15 @@ struct WebServer {
   void handleClient() {}
   void sendHeader(const char*, const char*) {}
   void send(int c, const char* t, const char* b) { codigo = c; tipo = t; cuerpo = b; }
+  bool hasArg(const char* k) { return args.count(k) > 0; }
   String arg(const char* k) { auto it = args.find(k); return it == args.end() ? String("") : String(it->second.c_str()); }
 };
 // Simula una petición HTTP. Devuelve el cuerpo de la respuesta.
-inline std::string mock_peticion(WebServer& w, HTTPMethod m, const char* ruta, const char* c = nullptr) {
+inline std::string mock_peticion(WebServer& w, HTTPMethod m, const char* ruta, const char* c = nullptr,
+                                 const char* t = nullptr) {
   w.args.clear();
   if (c) w.args["c"] = c;
+  if (t) w.args["t"] = t;
   w.codigo = 0; w.cuerpo.clear();
   auto it = w.rutas.find(std::to_string((int)m) + ruta);
   if (it != w.rutas.end()) it->second(); else if (w.noEncontrada) w.noEncontrada();

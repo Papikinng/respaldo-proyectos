@@ -58,11 +58,25 @@ inline MockSerial Serial;
 struct TwoWire { void begin(int, int) {} };
 inline TwoWire Wire;
 
+#include <vector>
+#include <cstring>
+inline uint32_t esp_random() { return 0x12345678u; }
 struct Preferences {
   void begin(const char*, bool) {}
   uint32_t getUInt(const char* k, uint32_t d) { auto it = nvs().find(k); return it == nvs().end() ? d : it->second; }
   void putUInt(const char* k, uint32_t v) { nvs()[k] = v; }
   static std::map<std::string, uint32_t>& nvs() { static std::map<std::string, uint32_t> m; return m; }
+  // blobs (registro de ciclos)
+  static std::map<std::string, std::vector<uint8_t>>& blobs() { static std::map<std::string, std::vector<uint8_t>> m; return m; }
+  size_t putBytes(const char* k, const void* v, size_t n) { auto p = (const uint8_t*)v; blobs()[k].assign(p, p + n); return n; }
+  size_t getBytesLength(const char* k) { auto it = blobs().find(k); return it == blobs().end() ? 0 : it->second.size(); }
+  size_t getBytes(const char* k, void* v, size_t n) {
+    auto it = blobs().find(k);
+    if (it == blobs().end()) return 0;
+    size_t m = it->second.size() < n ? it->second.size() : n;
+    memcpy(v, it->second.data(), m);
+    return m;
+  }
 };
 
 inline char mock_lcd[2][17] = {"                ", "                "};
